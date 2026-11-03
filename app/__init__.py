@@ -1,0 +1,53 @@
+"""CloudDesk Flask application factory."""
+
+from collections.abc import Mapping
+from typing import Any
+
+from flask import Flask, jsonify
+from flask_wtf.csrf import CSRFError
+
+from app import models  # noqa: F401 - register models for Flask-Migrate
+from app.api.auth import auth_blueprint
+from app.cli import account_cli
+from app.config import Config
+from app.extensions import csrf, db, migrate
+from app.health import health_blueprint
+from app.security.sessions import init_session_management
+
+
+def create_app(config_overrides: Mapping[str, Any] | None = None) -> Flask:
+    """Create and configure a CloudDesk application instance."""
+    app = Flask(__name__)
+    app.config.from_object(Config)
+
+    if config_overrides is not None:
+        app.config.from_mapping(config_overrides)
+        if "SESSION_COOKIE_SECURE" not in config_overrides:
+            app.config["SESSION_COOKIE_SECURE"] = (
+                str(app.config.get("APP_ENV", "development")).lower() == "production"
+            )
+
+    Config.validate_secret_key(app.config)
+
+    if not app.config.get("SQLALCHEMY_DATABASE_URI"):
+        app.config["SQLALCHEMY_DATABASE_URI"] = Config.database_uri_from_environment()
+
+    db.init_app(app)
+    migrate.init_app(app, db)
+    csrf.init_app(app)
+    init_session_management(app)
+    app.register_blueprint(health_blueprint)
+    app.register_blueprint(auth_blueprint)
+    app.cli.add_command(account_cli)
+
+    @app.errorhandler(CSRFError)
+    def handle_csrf_error(_error: CSRFError):
+        # Do not reflect CSRF tokens or framework validation details.
+        return jsonify(
+            error={
+                "code": "csrf_failed",
+                "message": "A valid CSRF token is required.",
+            }
+        ), 400
+
+    return app
