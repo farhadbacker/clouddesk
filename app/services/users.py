@@ -31,7 +31,7 @@ class UserCreationFailedError(UserCreationError):
     """A database constraint prevented user creation."""
 
 
-def _normalize_email(value: object) -> str:
+def normalize_email(value: object) -> str:
     """Match User's existing strip-and-lower normalization behavior."""
     if not isinstance(value, str):
         raise InvalidUserDataError("email must be a string")
@@ -48,7 +48,7 @@ def create_user(*, email: object, display_name: object, initial_role: object, ac
     read transaction. The raw setup token exists only in memory and is returned
     only after commit succeeds.
     """
-    normalized_email = _normalize_email(email)
+    normalized_email = normalize_email(email)
     if not isinstance(display_name, str):
         raise InvalidUserDataError("display_name must be a string")
     normalized_display_name = display_name.strip()

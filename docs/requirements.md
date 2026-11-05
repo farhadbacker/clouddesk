@@ -25,10 +25,10 @@ A user may have multiple roles. Enforce authorization on the server for every pr
 ### Accounts and access
 - FR-01: No public registration. Create the first administrator once using a protected Flask CLI command.
 - FR-02: Administrators create users and issue one-time password setup links. In local development, print the link to terminal output only; production email delivery is a future extension.
-- FR-03: Users set passwords with a single-use setup link. Administrators issue single-use password reset links. Tokens expire after 30 minutes and are stored only as hashes.
+- FR-03: Users set passwords with single-use setup links and may request a self-service reset by email. Reset requests do not reveal account existence. Setup/reset tokens expire after 30 minutes and are stored only as hashes. Reset issuance is limited to five per account per rolling 15 minutes with a two-minute cooldown. In local development, reset links are printed to terminal output only; production delivery is a future extension.
 - FR-04: Passwords must be 12 to 128 characters and are stored as hashes, never plaintext.
 - FR-05: Administrators activate/deactivate users and assign/remove requester, agent, and administrator roles.
-- FR-06: Inactive users cannot authenticate. Logout and account deactivation invalidate active sessions; password reset also invalidates prior sessions.
+- FR-06: Inactive users cannot authenticate or receive reset tokens. Logout, account deactivation, and password reset invalidate active sessions.
 - FR-07: Limit sign-in to 5 failed attempts per 15 minutes per account. Sessions last 8 hours. The request body limit is 1 MB. Session cookies, CSRF, secrets, logging, and production headers follow architecture.md.
 
 ### Ticket handling
@@ -70,7 +70,7 @@ Knowledge base, assets, email/chat integrations, SLA automation, on-call schedul
 ## Initial-release acceptance criteria
 - The first administrator is created only through the protected CLI bootstrap; no public registration route exists.
 - Admins create users and assign roles. Setup/reset links are single-use, expire after 30 minutes, and fail if expired or consumed. In local development, links are printed to the terminal only; production email delivery is a future extension.
-- Inactive users cannot authenticate. Deactivation/reset invalidates existing sessions.
+- Inactive users cannot authenticate or receive reset tokens. Reset requests return an identical acknowledgment for known, unknown, inactive, ineligible, and rate-limited addresses. Local reset links appear in terminal output only; production delivery is a future extension. Reset consumes one token, changes the password hash, and invalidates existing sessions atomically.
 - Requesters create tickets with unique references and cannot fetch another user's ticket by changing an identifier.
 - Agents filter, assign, prioritize, and perform only allowed agent transitions.
 - Requesters comment, close resolved tickets, and reopen resolved tickets; closed tickets are terminal, so a closed issue requires a new ticket. Invalid transitions fail without state change.

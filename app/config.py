@@ -15,6 +15,9 @@ class Config:
     DEBUG = False
     TESTING = False
     SECRET_KEY = os.environ.get("SECRET_KEY")
+    PASSWORD_RESET_BASE_URL = os.environ.get(
+        "PASSWORD_RESET_BASE_URL", "http://127.0.0.1:5000"
+    ).rstrip("/")
     MAX_CONTENT_LENGTH = 1_048_576
     SQLALCHEMY_TRACK_MODIFICATIONS = False
 

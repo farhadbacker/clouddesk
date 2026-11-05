@@ -25,6 +25,7 @@ services:
     environment:
       APP_ENV: ${APP_ENV:-development}
       SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}
+      PASSWORD_RESET_BASE_URL: ${PASSWORD_RESET_BASE_URL:-http://127.0.0.1:5000}
       POSTGRES_DB: ${POSTGRES_DB:-clouddesk}
       POSTGRES_USER: ${POSTGRES_USER:-clouddesk}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
