@@ -10,9 +10,12 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.extensions import db
-from app.models import AdministrativeAudit, PasswordSetupToken, Role, User, UserRole
+from app.models import (
+    AdministrativeAudit, PasswordSetupToken, Role, Ticket, User, UserRole,
+)
 from app.services import users as user_service
 from app.services.users import (
+    ActiveTicketAssignmentError,
     InvalidRoleManagementInputError,
     LastAdministratorRemovalError,
     LastRoleRemovalError,
@@ -35,6 +38,9 @@ def cleanup_role_test_users(app) -> Iterator[None]:
         ))
         db.session.execute(delete(PasswordSetupToken).where(
             PasswordSetupToken.user_id.in_(user_ids)
+        ))
+        db.session.execute(delete(Ticket).where(
+            (Ticket.requester_id.in_(user_ids)) | (Ticket.assignee_id.in_(user_ids))
         ))
         db.session.execute(delete(UserRole).where(UserRole.user_id.in_(user_ids)))
         db.session.execute(delete(User).where(
@@ -277,4 +283,91 @@ def test_database_failure_rolls_back_role_change_and_audit(
             AdministrativeAudit.event_type == ("role_assigned" if operation == "assign" else "role_removed"),
         )).all()
         assert audit_rows == []
+        db.session.rollback()
+
+
+@pytest.mark.parametrize(
+    "status",
+    ["open", "in_progress", "waiting_for_requester", "resolved"],
+)
+def test_agent_role_removal_is_rejected_while_active_tickets_are_assigned(
+    app, cleanup_role_test_users, status: str
+) -> None:
+    with app.app_context():
+        user, _ = _create_account("agent")
+        assign_role(user.id, "requester", user.id)
+        db.session.rollback()
+        ticket = Ticket(
+            ticket_number=f"CD-{uuid4().int % 1000000:06d}",
+            requester_id=user.id,
+            assignee_id=user.id,
+            title="Assigned work",
+            description="This assigned ticket is still active.",
+            category="Software",
+            priority="medium",
+            status=status,
+        )
+        if status == "resolved":
+            from datetime import UTC, datetime
+
+            ticket.resolved_at = datetime.now(UTC)
+        db.session.add(ticket)
+        db.session.commit()
+
+        with pytest.raises(ActiveTicketAssignmentError):
+            remove_role(user.id, "agent", user.id)
+
+        db.session.rollback()
+        assert db.session.scalar(
+            select(UserRole).where(
+                UserRole.user_id == user.id,
+                UserRole.role_id == _role("agent").id,
+            )
+        ) is not None
+        assert db.session.scalar(
+            select(AdministrativeAudit.id).where(
+                AdministrativeAudit.target_user_id == user.id,
+                AdministrativeAudit.role_id == _role("agent").id,
+                AdministrativeAudit.event_type == "role_removed",
+            )
+        ) is None
+        db.session.rollback()
+
+
+def test_agent_role_removal_allows_only_closed_assigned_tickets(
+    app, cleanup_role_test_users
+) -> None:
+    from datetime import UTC, datetime
+
+    with app.app_context():
+        user, _ = _create_account("agent")
+        assign_role(user.id, "requester", user.id)
+        db.session.rollback()
+        now = datetime.now(UTC)
+        created = now - __import__("datetime").timedelta(seconds=1)
+        db.session.add(
+            Ticket(
+                ticket_number=f"CD-{uuid4().int % 1000000:06d}",
+                requester_id=user.id,
+                assignee_id=user.id,
+                title="Closed assigned work",
+                description="Closed tickets do not block role removal.",
+                category="Software",
+                priority="medium",
+                status="closed",
+                created_at=created,
+                resolved_at=now,
+                closed_at=now,
+            )
+        )
+        db.session.commit()
+
+        remove_role(user.id, "agent", user.id)
+        db.session.rollback()
+        assert db.session.scalar(
+            select(UserRole).where(
+                UserRole.user_id == user.id,
+                UserRole.role_id == _role("agent").id,
+            )
+        ) is None
         db.session.rollback()

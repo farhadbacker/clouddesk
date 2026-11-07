@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.extensions import db
-from app.models import AdministrativeAudit, PasswordSetupToken, Role, User, UserRole
+from app.models import AdministrativeAudit, PasswordSetupToken, Role, Ticket, User, UserRole
 from app.security.tokens import issue_password_token
 
 _ALLOWED_INITIAL_ROLES = frozenset({"requester", "agent"})
@@ -203,6 +203,10 @@ class LastAdministratorRemovalError(RoleManagementError):
     """The system must retain at least one active administrator."""
 
 
+class ActiveTicketAssignmentError(RoleManagementError):
+    """An agent role cannot be removed while active tickets remain assigned."""
+
+
 class RoleManagementFailedError(RoleManagementError):
     """A role assignment change could not be completed."""
 
@@ -277,6 +281,20 @@ def _change_role(
                     )
                     if role_count is not None and role_count <= 1:
                         raise LastRoleRemovalError("a user must retain at least one role")
+
+                    if role_name == "agent":
+                        active_assignments = session.scalar(
+                            select(func.count())
+                            .select_from(Ticket)
+                            .where(
+                                Ticket.assignee_id == user.id,
+                                Ticket.status != "closed",
+                            )
+                        )
+                        if active_assignments:
+                            raise ActiveTicketAssignmentError(
+                                "agent role cannot be removed while active tickets are assigned"
+                            )
 
                     if role_name == "administrator" and user.is_active:
                         other_active_admins = session.scalar(

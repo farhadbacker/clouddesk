@@ -64,12 +64,14 @@ def _clear_invalid_session() -> None:
     session.clear()
     g.current_user = None
     g.current_user_roles = frozenset()
+    g._current_user_roles_loaded = True
 
 
 def _load_current_user() -> None:
     """Validate every session-bearing request against current PostgreSQL state."""
     g.current_user = None
     g.current_user_roles = frozenset()
+    g._current_user_roles_loaded = False
     present = _AUTH_CLAIMS.intersection(session.keys())
     if not present:
         return
@@ -125,16 +127,27 @@ def init_session_management(app: Flask) -> None:
 
 
 def current_user_roles() -> frozenset[str]:
-    """Return current database roles; no cookie role claims are trusted."""
+    """Return roles loaded from PostgreSQL once for this request.
+
+    The request-local cache is populated only from the current database query;
+    cookie claims and prior-request role values are never used as a fallback.
+    """
     user: CurrentUser | None = getattr(g, "current_user", None)
     if user is None:
-        return frozenset()
+        g.current_user_roles = frozenset()
+        g._current_user_roles_loaded = True
+        return g.current_user_roles
+    if getattr(g, "_current_user_roles_loaded", False):
+        return g.current_user_roles
+
     names = db.session.scalars(
         select(Role.name)
         .join(UserRole, UserRole.role_id == Role.id)
         .where(UserRole.user_id == user.user_id)
     ).all()
-    return frozenset(names)
+    g.current_user_roles = frozenset(names)
+    g._current_user_roles_loaded = True
+    return g.current_user_roles
 
 
 _P = ParamSpec("_P")

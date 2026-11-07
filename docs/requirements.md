@@ -34,8 +34,8 @@ A user may have multiple roles. Enforce authorization on the server for every pr
 ### Ticket handling
 - FR-08: Requesters create tickets with a title of at most 150 characters, a description of at most 10,000 characters, and one category: Hardware, Software, Network, Access, or Other.
 - FR-09: Each ticket receives a unique human-readable reference and records requester and creation time.
-- FR-10: Agents filter a shared queue by status, priority, category, requester, and assignee.
-- FR-11: Agents assign/reassign tickets and update priority.
+- FR-10: Agents and administrators can view all tickets in the support queue. Agents filter the queue by status, priority, category, requester, and assignee.
+- FR-11: Agents and administrators assign/reassign tickets and update priority. New assignees must be active users with an agent or administrator role. Deactivation retains existing assignments; removing the agent role is rejected while non-closed assigned tickets exist.
 - FR-12: Requesters see only their own tickets; agents and administrators access tickets according to support permissions.
 - FR-13: Only users authorized for a ticket may read or comment on it.
 - FR-14: Comments are public only in release one and immutable after creation.
@@ -49,7 +49,7 @@ A user may have multiple roles. Enforce authorization on the server for every pr
   - resolved → closed (requester)
   - resolved → open (requester reopening)
   Closed is terminal in release one. A closed issue requires a new ticket.
-- FR-17: Agents perform triage, assignment, priority changes, and resolution. Requesters comment, close resolved tickets, and reopen resolved tickets. No other transition is allowed.
+- FR-17: Agents perform triage, assignment, priority changes, and resolution. The ticket.change_status permission covers agent-managed non-resolution transitions; ticket.resolve remains separate for resolution. Requesters comment, close resolved tickets, and reopen resolved tickets through their separate own-ticket permissions. No other transition is allowed.
 - FR-18: Priority is low, medium, high, or urgent. Agents set or change it during triage.
 - FR-19: Comment bodies are limited to 5,000 characters. Lists use a default page size of 20 and a maximum of 100 records per page.
 
@@ -72,7 +72,7 @@ Knowledge base, assets, email/chat integrations, SLA automation, on-call schedul
 - Admins create users and assign roles. Setup/reset links are single-use, expire after 30 minutes, and fail if expired or consumed. In local development, links are printed to the terminal only; production email delivery is a future extension.
 - Inactive users cannot authenticate or receive reset tokens. Reset requests return an identical acknowledgment for known, unknown, inactive, ineligible, and rate-limited addresses. Local reset links appear in terminal output only; production delivery is a future extension. Reset consumes one token, changes the password hash, and invalidates existing sessions atomically.
 - Requesters create tickets with unique references and cannot fetch another user's ticket by changing an identifier.
-- Agents filter, assign, prioritize, and perform only allowed agent transitions.
+- Agents view all tickets in the support queue, filter, assign to eligible active agents/administrators, prioritize, and perform only allowed transitions. Administrators can reassign tickets. Deactivated agents retain existing assignments; agent-role removal is blocked while non-closed tickets remain assigned.
 - Requesters comment, close resolved tickets, and reopen resolved tickets; closed tickets are terminal, so a closed issue requires a new ticket. Invalid transitions fail without state change.
 - Requests over 1 MB are rejected. Title, description, and comment limits are 150, 10,000, and 5,000 characters respectively; pagination defaults to 20 and caps at 100.
 - Only authorized users read/comment on a ticket. Comments cannot be edited/deleted through the application.

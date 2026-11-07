@@ -70,6 +70,30 @@ class User(db.Model):
         foreign_keys="PasswordSetupToken.created_by_user_id",
         passive_deletes="all",
     )
+    requested_tickets: Mapped[list[Ticket]] = relationship(
+        "Ticket",
+        foreign_keys="Ticket.requester_id",
+        back_populates="requester",
+        passive_deletes="all",
+    )
+    assigned_tickets: Mapped[list[Ticket]] = relationship(
+        "Ticket",
+        foreign_keys="Ticket.assignee_id",
+        back_populates="assignee",
+        passive_deletes="all",
+    )
+    ticket_comments: Mapped[list[TicketComment]] = relationship(
+        "TicketComment",
+        foreign_keys="TicketComment.author_id",
+        back_populates="author",
+        passive_deletes="all",
+    )
+    ticket_activities: Mapped[list[TicketActivity]] = relationship(
+        "TicketActivity",
+        foreign_keys="TicketActivity.actor_user_id",
+        back_populates="actor",
+        passive_deletes="all",
+    )
 
     @validates("email")
     def normalize_email(self, _key: str, value: str) -> str:

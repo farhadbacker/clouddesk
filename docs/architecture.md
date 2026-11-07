@@ -49,20 +49,26 @@ Version JSON endpoints under /api/v1/ alongside page routes.
 | Read/update/deactivate user | GET/PATCH /api/v1/admin/users/{user_id} | Administrator |
 | List roles | GET /api/v1/admin/roles | Administrator |
 | Assign/remove role | PUT/DELETE /api/v1/admin/users/{user_id}/roles/{role_name} | Administrator |
-| Create/list tickets | POST/GET /api/v1/tickets | Authenticated; listing permission-scoped |
-| Assign ticket | PATCH /api/v1/tickets/{ticket_id}/assignee | Agent |
-| Update priority or agent-managed status | PATCH /api/v1/tickets/{ticket_id} | Agent; only valid agent transitions |
-| Close/reopen resolved ticket | POST /api/v1/tickets/{ticket_id}/close or /reopen | Requester owning the ticket |
-| List/add comments | GET/POST /api/v1/tickets/{ticket_id}/comments | Authenticated and ticket-authorized |
-| Read activity | GET /api/v1/tickets/{ticket_id}/activity | Authenticated and ticket-authorized |
+| Create ticket | POST /api/v1/tickets | Authenticated requester; ticket.create |
+| List tickets | GET /api/v1/tickets | Requester sees own tickets; agents and administrators see support queue |
+| Retrieve ticket | GET /api/v1/tickets/{ticket_id} | Own ticket or support access; inaccessible requester IDs are concealed |
+| Assign/unassign ticket | POST /api/v1/tickets/{ticket_id}/assign | Agent or administrator; ticket.assign |
+| Change priority | PATCH /api/v1/tickets/{ticket_id}/priority | Agent or administrator; ticket.change_priority |
+| Change status | PATCH /api/v1/tickets/{ticket_id}/status | Dispatches by target status to the dedicated transition service and permission |
+| List/add comments | GET/POST /api/v1/tickets/{ticket_id}/comments | Authenticated and authorized for the ticket |
+| Read activity | GET /api/v1/tickets/{ticket_id}/activity | Authenticated and authorized for the ticket |
 
 These are examples; pages may call the same services. Mutation fields are role-specific. Never accept actor IDs, timestamps, password hashes, session versions, or audit fields from clients.
 
 ### API behavior
-- Filter ticket lists by status, priority, category, requester_id, and assignee_id. Category is one of Hardware, Software, Network, Access, or Other. Apply requester ownership restrictions server-side even when filters are supplied.
+- Filter ticket lists by status, priority, category, and assignee_id. Category is one of Hardware, Software, Network, Access, or Other. Requester ownership comes from the authenticated identity and is enforced in database queries; clients cannot filter by requester_id.
 - Paginate ticket, comment, and activity lists with a default page size of 20 and maximum of 100. Return pagination metadata.
 - Reject request bodies over 1 MB. Validate required fields, title (150 characters max), description (10,000 max), comment body (5,000 max), UUIDs, controlled values, and legal transitions. Reject protected/unknown fields and return clear field-level errors.
-- Use 200 success, 201 created, 400 invalid input, 401 unauthenticated, 403 forbidden, 404 missing/concealed, 409 conflict, and 429 rate limited; keep error shape stable.
+- Ticket endpoints use HTTP 200 for successful reads and updates, 201 for ticket/comment creation, 400 for invalid input or CSRF failure, 401 for unauthenticated requests, 403 for insufficient permissions, 404 for missing or concealed resources, 409 for lifecycle conflicts, and 503 when database or authorization dependencies are unavailable. Keep the JSON error shape stable.
+
+### Ticket REST API status dispatch
+
+The PATCH /api/v1/tickets/{ticket_id}/status endpoint accepts a JSON object containing only status. The route dispatches in_progress and waiting_for_requester to change_ticket_status, resolved to resolve_ticket, closed to close_ticket, and open to reopen_ticket. The selected service enforces the actor's permission, ticket ownership, current status, and transition rules. All cookie-authenticated mutations require the global CSRF token. Ticket, comment, and activity responses serialize explicit DTO fields rather than ORM objects.
 
 ## Ticket lifecycle
 
@@ -92,7 +98,7 @@ Use an HTTP-only Flask session cookie with Secure in production, SameSite=Lax (o
 
 Store a session_version integer on each user and include it in the signed session. Check it and is_active on every authenticated request. Increment it on deactivation, logout, and password reset; reject stale cookies. Logout also clears the current cookie. Incrementing the version invalidates all active sessions for that account, including sessions on other devices. This avoids a separate session service. Password reset updates the password hash and increments session_version in the same database transaction; if either write fails, both must roll back. The deactivation service already increments the version atomically with deactivation.
 
-Enforce requester, agent, and administrator permissions in backend routes/services and check access for tickets, comments, and activity. Requesters access only their own tickets. Agents triage, assign, set priority, and resolve. Requesters comment, close resolved tickets, and reopen resolved tickets. Administrators manage accounts/roles and have support access. Authentication alone does not grant a role.
+Enforce requester, agent, and administrator permissions in backend routes/services and check access for tickets, comments, and activity. Requesters access only their own tickets. Agents with ticket.read_any can view all tickets in the support queue. Agents use ticket.change_status for non-resolution status transitions and ticket.resolve specifically for resolution. Requesters comment, close resolved tickets, and reopen resolved tickets. Administrators manage accounts/roles and have support access. Authentication alone does not grant a role. New assignments must target an active user with the agent or administrator role; deactivation retains existing ticket assignments. Removing the agent role is rejected while any non-closed ticket remains assigned to that user.
 
 ## Security controls
 - Hash passwords with Werkzeug or equivalent vetted facility. Enforce a minimum of 12 and maximum of 128 characters; reject common/compromised choices where practical and never store plaintext.
@@ -126,3 +132,37 @@ On success, the endpoint returns HTTP 200 with `{"status":"ok","data":{"message"
 In local development, the reset link is printed to the server terminal only after the token transaction commits. The token is in the URL fragment, is never returned by the API, and must not be written to application logs. Treat Docker container output as sensitive. No terminal delivery or token issuance is enabled in production until a production delivery provider is implemented.
 
 `POST /api/v1/auth/password/reset/confirm` accepts JSON containing exactly `token` and `password`, and also requires CSRF. It shares the 12-to-128-character policy with password setup. A reset token is consumed, the new scrypt hash is saved, and `session_version` is incremented in one transaction. Success returns HTTP 200 only after commit and does not sign the user in. Invalid, expired, consumed, wrong-purpose, and inapplicable tokens all return the same generic HTTP 400 response. No additional database table or migration is required; the existing token rows provide issuance history.
+
+
+## Server-side authorization foundation
+
+Authorization uses a closed permission map in `app/security/authorization.py`. The only initial roles are `requester`, `agent`, and `administrator`; unknown roles or permission names grant nothing. A user with multiple roles receives the union of the permissions mapped to those roles. Administrators inherit agent support permissions, but do not receive requester-only ticket creation, closing, or reopening permissions.
+
+Route decorators (`permission_required` and `roles_required`) handle coarse access checks. Services use `require_permission` for request-scoped operations that must not be callable without authorization. These checks use the validated `g.current_user` identity and roles loaded from PostgreSQL through the session security layer. Roles are cached only for the current request and are never taken from cookie claims. If role lookup fails, access is denied with HTTP 503; there is no stale or cookie-based fallback. Resource ownership and lifecycle checks remain separate service-level rules and must be enforced for each record, including comments and activity.
+
+| Permission | Requester | Agent | Administrator |
+|---|---:|---:|---:|
+| `profile.read` | Yes | Yes | Yes |
+| `ticket.create` | Yes | No | No |
+| `ticket.read_own` | Yes | Yes | Yes |
+| `ticket.read_any` | No | Yes | Yes |
+| `ticket.assign` | No | Yes | Yes |
+| `ticket.change_priority` | No | Yes | Yes |
+| `ticket.change_status` | No | Yes | Yes |
+| `ticket.resolve` | No | Yes | Yes |
+| `ticket.comment_own` | Yes | No | No |
+| `ticket.comment_support` | No | Yes | Yes |
+| `ticket.close_own` | Yes | No | No |
+| `ticket.reopen_own` | Yes | No | No |
+| `user.manage` | No | No | Yes |
+| `role.manage` | No | No | Yes |
+| `audit.read` | No | No | Yes |
+
+API authorization errors use 401 for missing/invalid identity, 403 for an authenticated user without permission, 404 for nonexistent or deliberately concealed resources, and 503 when authorization data cannot be validated. Existing auth blueprint responses retain their established format. Ticket ownership must be enforced with scoped database queries; a requester must not be able to retrieve another user's ticket, comment, or activity by changing an identifier. Authorization failures must occur before mutation, and sensitive administrative services should validate the actor's current permission within the mutation transaction where practical.
+
+
+### Ticket foundation decisions
+
+The ticket schema uses `tickets`, `ticket_comments`, and `ticket_activity`. Ticket references are produced from the PostgreSQL `ticket_reference_seq` sequence and protected by a unique constraint. Sequence gaps after rolled-back transactions are expected. Comments and activity are retained through restrictive foreign keys. A composite activity/comment foreign key ensures a comment event cannot refer to a comment on a different ticket. Status, priority, category, and activity values are constrained in PostgreSQL.
+
+The ticket status permission is separate from resolution: `ticket.change_status` permits agent-managed transitions among open, in-progress, and waiting-for-requester states; `ticket.resolve` permits the transition to resolved. Requester close and reopen operations retain their separate own-ticket permissions. Assignment services must lock the candidate assignee's user row while checking activity and agent/administrator role; role-removal operations use the same lock and reject removal while non-closed assignments exist. Deactivation preserves assignments.

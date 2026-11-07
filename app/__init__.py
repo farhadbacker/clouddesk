@@ -8,6 +8,8 @@ from flask_wtf.csrf import CSRFError
 
 from app import models  # noqa: F401 - register models for Flask-Migrate
 from app.api.auth import auth_blueprint
+from app.api.errors import register_api_error_handlers
+from app.api.tickets import tickets_blueprint
 from app.cli import account_cli
 from app.config import Config
 from app.extensions import csrf, db, migrate
@@ -38,6 +40,8 @@ def create_app(config_overrides: Mapping[str, Any] | None = None) -> Flask:
     init_session_management(app)
     app.register_blueprint(health_blueprint)
     app.register_blueprint(auth_blueprint)
+    app.register_blueprint(tickets_blueprint)
+    register_api_error_handlers(app)
     app.cli.add_command(account_cli)
 
     @app.errorhandler(CSRFError)
