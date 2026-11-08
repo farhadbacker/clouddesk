@@ -23,7 +23,11 @@ from app.security.authorization import has_permission
 
 DEFAULT_PAGE_SIZE = 20
 MAX_PAGE_SIZE = 100
-_ALLOWED_FILTERS = frozenset({"status", "priority", "category", "assignee_id"})
+# Keep OFFSET bounded across ticket, comment, and activity queries.
+MAX_PAGE_NUMBER = 1000
+_ALLOWED_FILTERS = frozenset(
+    {"status", "priority", "category", "assignee_id", "requester_id"}
+)
 _ALLOWED_TRANSITIONS = {
     "open": frozenset({"in_progress", "waiting_for_requester"}),
     "in_progress": frozenset({"waiting_for_requester", "resolved"}),
@@ -141,8 +145,10 @@ def _required_text(value: object, label: str, maximum: int) -> str:
 
 
 def _page_values(page: object, per_page: object) -> tuple[int, int]:
-    if type(page) is not int or page < 1:
-        raise InvalidTicketInputError("page must be a positive integer")
+    if type(page) is not int or page < 1 or page > MAX_PAGE_NUMBER:
+        raise InvalidTicketInputError(
+            f"page must be between 1 and {MAX_PAGE_NUMBER}"
+        )
     if type(per_page) is not int or per_page < 1 or per_page > MAX_PAGE_SIZE:
         raise InvalidTicketInputError(f"per_page must be between 1 and {MAX_PAGE_SIZE}")
     return page, per_page
@@ -307,6 +313,8 @@ def _list_tickets(
         filters = {}
     if not isinstance(filters, dict) or set(filters) - _ALLOWED_FILTERS:
         raise InvalidTicketInputError("ticket filters are invalid")
+    if owner_id is not None and "requester_id" in filters:
+        raise InvalidTicketInputError("requester_id filter is not allowed for requester ticket lists")
     normalized: dict[str, object] = {}
     for key, value in filters.items():
         if key == "status":
@@ -320,6 +328,8 @@ def _list_tickets(
                 raise InvalidTicketInputError("category filter is invalid")
         elif key == "assignee_id":
             value = None if value is None else _valid_uuid(value, "assignee_id")
+        elif key == "requester_id":
+            value = _valid_uuid(value, "requester_id")
         normalized[key] = value
 
     def query(session: Session, actor: User, roles: frozenset[str]):
@@ -340,6 +350,7 @@ def _list_tickets(
                 "priority": Ticket.priority,
                 "category": Ticket.category,
                 "assignee_id": Ticket.assignee_id,
+                "requester_id": Ticket.requester_id,
             }[key]
             predicates.append(column.is_(None) if key == "assignee_id" and value is None else column == value)
         if predicates:

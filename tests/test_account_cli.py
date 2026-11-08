@@ -2,7 +2,8 @@
 
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
-from uuid import uuid4
+from threading import Barrier
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import delete, select
@@ -227,34 +228,78 @@ def test_audit_failure_rolls_back_all_bootstrap_records(
 def test_concurrent_bootstraps_create_only_one_active_administrator(
     app, cleanup_bootstrap_users
 ) -> None:
-    def invoke(index: int):
+    emails = (
+        "bootstrap-concurrent-1@example.test",
+        "bootstrap-concurrent-2@example.test",
+    )
+    gate = Barrier(2)
+
+    with app.app_context():
+        admin_role = db.session.scalar(select(Role).where(Role.name == "administrator"))
+        assert admin_role is not None
+        admin_role_id = admin_role.id
+        existing_admins = db.session.scalars(
+            select(User.id)
+            .join(UserRole, UserRole.user_id == User.id)
+            .where(User.is_active.is_(True), UserRole.role_id == admin_role.id)
+        ).all()
+        assert existing_admins == []
+        db.session.rollback()
+
+    def invoke(index: int) -> tuple[str, UUID | None]:
+        email = emails[index - 1]
         with app.app_context():
-            return _runner(app, _input(
-                f"bootstrap-concurrent-{index}@example.test",
-                f"Concurrent Admin {index}",
-                "Valid-Password-123!",
-            ))
+            gate.wait(timeout=15)
+            try:
+                user_id = bootstrap_service.create_first_administrator(
+                    email=email,
+                    display_name=f"Concurrent Admin {index}",
+                    password="Valid-Password-123!",
+                )
+            except bootstrap_service.BootstrapAlreadyCompletedError:
+                return "already_completed", None
+            return "created", user_id
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(invoke, (1, 2)))
 
-    assert sorted(result.exit_code for result in results) == [0, 1]
-    assert sum("created successfully" in result.output for result in results) == 1
-    assert all("Valid-Password-123!" not in result.output for result in results)
+    outcomes = [outcome for outcome, _user_id in results]
+    assert outcomes.count("created") == 1
+    assert outcomes.count("already_completed") == 1
+    winner_id = next(user_id for outcome, user_id in results if outcome == "created")
+    assert winner_id is not None
+
     with app.app_context():
-        count = db.session.scalar(
-            select(User.id)
-            .join(UserRole, UserRole.user_id == User.id)
-            .join(Role, Role.id == UserRole.role_id)
-            .where(User.is_active.is_(True), Role.name == "administrator")
-            .with_only_columns(User.id)
-        )
         admin_ids = db.session.scalars(
             select(User.id)
             .join(UserRole, UserRole.user_id == User.id)
             .join(Role, Role.id == UserRole.role_id)
             .where(User.is_active.is_(True), Role.name == "administrator")
         ).all()
-        assert count is not None
-        assert len(admin_ids) == 1
+        assert admin_ids == [winner_id]
+
+        candidate_users = db.session.scalars(
+            select(User).where(User.email.in_(emails))
+        ).all()
+        assert len(candidate_users) == 1
+        assert candidate_users[0].id == winner_id
+
+        assignments = db.session.scalars(
+            select(UserRole).where(UserRole.user_id.in_([user.id for user in candidate_users]))
+        ).all()
+        assert len(assignments) == 1
+        assert assignments[0].role_id == admin_role_id
+
+        audit_events = db.session.scalars(
+            select(AdministrativeAudit).where(
+                AdministrativeAudit.target_user_id.in_(
+                    [user.id for user in candidate_users]
+                )
+            )
+        ).all()
+        assert {event.event_type for event in audit_events} == {
+            "user_created",
+            "role_assigned",
+        }
+        assert all(event.target_user_id == winner_id for event in audit_events)
         db.session.rollback()

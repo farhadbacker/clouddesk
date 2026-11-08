@@ -18,6 +18,7 @@ from app.security.sessions import current_user_roles, login_required
 from app.services import tickets
 from app.services.tickets import (
     InvalidTicketInputError,
+    MAX_PAGE_NUMBER,
     TicketActivityResult,
     TicketAuthenticationRequiredError,
     TicketCommentResult,
@@ -198,16 +199,20 @@ def _positive_integer_query(name: str, default: int, maximum: int | None = None)
     return value
 
 
-def _list_options(*, include_filters: bool) -> tuple[dict[str, object], int, int]:
+def _list_options(
+    *, include_filters: bool, allow_requester_filter: bool = False
+) -> tuple[dict[str, object], int, int]:
     allowed = {"page", "per_page"}
     if include_filters:
         allowed |= {"status", "priority", "category", "assignee_id"}
+        if allow_requester_filter:
+            allowed.add("requester_id")
     if set(request.args.keys()) - allowed:
         raise _InvalidRequest
     if any(len(request.args.getlist(key)) != 1 for key in request.args.keys()):
         raise _InvalidRequest
 
-    page = _positive_integer_query("page", 1)
+    page = _positive_integer_query("page", 1, maximum=MAX_PAGE_NUMBER)
     per_page = _positive_integer_query("per_page", 20, maximum=100)
     filters: dict[str, object] = {}
     if include_filters:
@@ -223,6 +228,8 @@ def _list_options(*, include_filters: bool) -> tuple[dict[str, object], int, int
                 filters[key] = value
         if "assignee_id" in request.args:
             filters["assignee_id"] = str(_uuid(request.args["assignee_id"]))
+        if allow_requester_filter and "requester_id" in request.args:
+            filters["requester_id"] = str(_uuid(request.args["requester_id"]))
     return filters, page, per_page
 
 
@@ -245,14 +252,17 @@ def create_ticket() -> tuple[ResponseReturnValue, int]:
 @tickets_blueprint.get("")
 @login_required
 def list_tickets() -> ResponseReturnValue:
-    filters, page, per_page = _list_options(include_filters=True)
     try:
         roles = current_user_roles()
     except SQLAlchemyError:
         raise TicketServiceUnavailableError(
             "authorization could not be verified"
         ) from None
-    if has_permission(roles, "ticket.read_any"):
+    is_support = has_permission(roles, "ticket.read_any")
+    filters, page, per_page = _list_options(
+        include_filters=True, allow_requester_filter=is_support
+    )
+    if is_support:
         result = tickets.list_support_queue(
             filters=filters, page=page, per_page=per_page
         )

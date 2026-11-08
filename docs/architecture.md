@@ -61,7 +61,7 @@ Version JSON endpoints under /api/v1/ alongside page routes.
 These are examples; pages may call the same services. Mutation fields are role-specific. Never accept actor IDs, timestamps, password hashes, session versions, or audit fields from clients.
 
 ### API behavior
-- Filter ticket lists by status, priority, category, and assignee_id. Category is one of Hardware, Software, Network, Access, or Other. Requester ownership comes from the authenticated identity and is enforced in database queries; clients cannot filter by requester_id.
+- Filter support queue tickets by status, priority, category, assignee_id, and requester_id. Category is one of Hardware, Software, Network, Access, or Other. Requester ownership for requester ticket lists comes strictly from the authenticated identity and is enforced in database queries; requesters cannot filter by requester_id.
 - Paginate ticket, comment, and activity lists with a default page size of 20 and maximum of 100. Return pagination metadata.
 - Reject request bodies over 1 MB. Validate required fields, title (150 characters max), description (10,000 max), comment body (5,000 max), UUIDs, controlled values, and legal transitions. Reject protected/unknown fields and return clear field-level errors.
 - Ticket endpoints use HTTP 200 for successful reads and updates, 201 for ticket/comment creation, 400 for invalid input or CSRF failure, 401 for unauthenticated requests, 403 for insufficient permissions, 404 for missing or concealed resources, 409 for lifecycle conflicts, and 503 when database or authorization dependencies are unavailable. Keep the JSON error shape stable.

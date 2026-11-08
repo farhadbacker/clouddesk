@@ -191,12 +191,26 @@ def test_support_queue_sees_all_tickets_with_filters_and_pagination(app, people)
         filtered = tickets.list_support_queue(filters={"status": "open", "category": "Software"})
         ids = {row.id for row in filtered.items}
         assert {a.id, b.id}.issubset(ids)
+        by_requester = tickets.list_support_queue(
+            filters={"requester_id": str(people["requester"].id)}
+        )
+        assert a.id in {row.id for row in by_requester.items}
+        assert b.id not in {row.id for row in by_requester.items}
+
         with pytest.raises(InvalidTicketInputError):
             tickets.list_support_queue(per_page=101)
         with pytest.raises(InvalidTicketInputError):
+            tickets.list_support_queue(page=1001)
+        with pytest.raises(InvalidTicketInputError):
             tickets.list_support_queue(filters={"status": "invalid"})
         with pytest.raises(InvalidTicketInputError):
-            tickets.list_support_queue(filters={"requester_id": str(people["requester"].id)})
+            tickets.list_support_queue(filters={"requester_id": "not-a-uuid"})
+
+    with as_actor(app, people["requester"]):
+        with pytest.raises(InvalidTicketInputError):
+            tickets.list_my_tickets(
+                filters={"requester_id": str(people["requester"].id)}
+            )
 
 
 def test_permissions_are_enforced_for_reads_and_writes(app, people):

@@ -300,6 +300,42 @@ def test_agents_and_administrators_get_queue_and_forged_cookie_roles_do_not_gran
     assert {row["id"] for row in forged_view.json["data"]["items"]} == {first["id"]}
 
 
+def test_support_queue_can_filter_by_requester_id(app, ticket_api_users):
+    requester = app.test_client()
+    requester_csrf = login(requester, ticket_api_users["requester"].email)
+    req_ticket = create_ticket(requester, requester_csrf, title="Requester issue")
+
+    other = app.test_client()
+    other_csrf = login(other, ticket_api_users["requester_two"].email)
+    other_ticket = create_ticket(other, other_csrf, title="Other issue")
+
+    agent = app.test_client()
+    login(agent, ticket_api_users["agent"].email)
+
+    resp = agent.get(f"/api/v1/tickets?requester_id={ticket_api_users['requester'].id}")
+    assert resp.status_code == 200
+    items = resp.json["data"]["items"]
+    assert req_ticket["id"] in {row["id"] for row in items}
+    assert other_ticket["id"] not in {row["id"] for row in items}
+    assert all(row["requester_id"] == str(ticket_api_users["requester"].id) for row in items)
+
+    resp2 = agent.get(f"/api/v1/tickets?requester_id={ticket_api_users['requester_two'].id}")
+    assert resp2.status_code == 200
+    items2 = resp2.json["data"]["items"]
+    assert other_ticket["id"] in {row["id"] for row in items2}
+    assert req_ticket["id"] not in {row["id"] for row in items2}
+    assert all(row["requester_id"] == str(ticket_api_users["requester_two"].id) for row in items2)
+
+    resp_empty = agent.get(f"/api/v1/tickets?requester_id={uuid4()}")
+    assert resp_empty.status_code == 200
+    assert resp_empty.json["data"]["items"] == []
+    assert resp_empty.json["data"]["pagination"]["total"] == 0
+
+    resp_bad = agent.get("/api/v1/tickets?requester_id=not-a-uuid")
+    assert resp_bad.status_code == 400
+    assert resp_bad.json["error"]["code"] == "invalid_request"
+
+
 def test_user_without_ticket_permission_is_forbidden(app, ticket_api_users):
     with app.app_context():
         user = User(
@@ -530,6 +566,8 @@ def test_invalid_ids_filters_pagination_and_unknown_query_params(app, ticket_api
     ticket = create_ticket(client, csrf)
     for url in (
         "/api/v1/tickets?page=0",
+        "/api/v1/tickets?page=1001",
+        "/api/v1/tickets?page=9999999999",
         "/api/v1/tickets?per_page=101",
         "/api/v1/tickets?page=1&page=2",
         "/api/v1/tickets?requester_id=" + str(ticket_api_users["requester"].id),
@@ -538,6 +576,37 @@ def test_invalid_ids_filters_pagination_and_unknown_query_params(app, ticket_api
         f"/api/v1/tickets/{ticket['id']}/comments?limit=1",
         f"/api/v1/tickets/{ticket['id']}/activity?per_page=0",
     ):
+        response = client.get(url)
+        assert response.status_code == 400, url
+        assert response.json["error"]["code"] == "invalid_request"
+
+
+def test_pagination_page_limit_applies_to_tickets_comments_and_activity(
+    app, ticket_api_users
+):
+    client = app.test_client()
+    csrf = login(client, ticket_api_users["requester"].email)
+    ticket = create_ticket(client, csrf)
+
+    valid_urls = (
+        "/api/v1/tickets?page=1000",
+        f"/api/v1/tickets/{ticket['id']}/comments?page=1000",
+        f"/api/v1/tickets/{ticket['id']}/activity?page=1000",
+    )
+    for url in valid_urls:
+        response = client.get(url)
+        assert response.status_code == 200, url
+        assert response.json["data"]["pagination"]["page"] == 1000
+
+    invalid_urls = (
+        "/api/v1/tickets?page=1001",
+        f"/api/v1/tickets/{ticket['id']}/comments?page=1001",
+        f"/api/v1/tickets/{ticket['id']}/activity?page=1001",
+        "/api/v1/tickets?page=999999999999999999999999",
+        f"/api/v1/tickets/{ticket['id']}/comments?page=999999999999999999999999",
+        f"/api/v1/tickets/{ticket['id']}/activity?page=999999999999999999999999",
+    )
+    for url in invalid_urls:
         response = client.get(url)
         assert response.status_code == 400, url
         assert response.json["error"]["code"] == "invalid_request"
