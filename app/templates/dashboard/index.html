@@ -1,0 +1,157 @@
+{% extends "base.html" %}
+
+{% block title %}Operational Dashboard{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Operational Helpdesk Dashboard</h1>
+        <p class="page-subtitle">Real-time workload metrics, incident distributions, and IT support team performance.</p>
+    </div>
+    <div class="header-actions">
+        <a href="{{ url_for('views_agent.support_queue') }}" class="btn btn-primary">&rarr; Support Queue</a>
+    </div>
+</div>
+
+<!-- Key Performance Stat Cards -->
+<div class="stat-grid">
+    <div class="stat-card">
+        <div class="stat-title">Total Incidents</div>
+        <div class="stat-value">{{ metrics.total_tickets }}</div>
+        <div class="stat-desc">Lifetime submitted tickets</div>
+    </div>
+    <div class="stat-card stat-card-warning">
+        <div class="stat-title">Open & Unassigned</div>
+        <div class="stat-value">{{ metrics.open_tickets }}</div>
+        <div class="stat-desc">Awaiting initial triage</div>
+    </div>
+    <div class="stat-card stat-card-primary">
+        <div class="stat-title">In Progress</div>
+        <div class="stat-value">{{ metrics.in_progress_tickets }}</div>
+        <div class="stat-desc">Actively being worked on</div>
+    </div>
+    <div class="stat-card stat-card-secondary">
+        <div class="stat-title">Waiting on Requester</div>
+        <div class="stat-value">{{ metrics.waiting_tickets }}</div>
+        <div class="stat-desc">Clarification requested</div>
+    </div>
+    <div class="stat-card stat-card-success">
+        <div class="stat-title">Resolved & Closed</div>
+        <div class="stat-value">{{ metrics.resolved_tickets + metrics.closed_tickets }}</div>
+        <div class="stat-desc">{{ metrics.resolved_tickets }} resolved, {{ metrics.closed_tickets }} closed</div>
+    </div>
+</div>
+
+<!-- Two-Column Grid: Priority & Category -->
+<div class="dashboard-grid">
+    <!-- Priority Distribution -->
+    <div class="card">
+        <h2 class="section-title">Incidents by Priority</h2>
+        <div class="distribution-list">
+            <div class="distribution-item">
+                <div class="dist-header">
+                    <span class="badge badge-priority-urgent">Urgent</span>
+                    <span class="font-bold">{{ metrics.by_priority.get('urgent', 0) }}</span>
+                </div>
+                <div class="progress-bar">
+                    <div class="progress-fill progress-urgent" style="width: {% if metrics.total_tickets > 0 %}{{ (metrics.by_priority.get('urgent', 0) / metrics.total_tickets * 100)|round }}{% else %}0{% endif %}%;"></div>
+                </div>
+            </div>
+
+            <div class="distribution-item">
+                <div class="dist-header">
+                    <span class="badge badge-priority-high">High</span>
+                    <span class="font-bold">{{ metrics.by_priority.get('high', 0) }}</span>
+                </div>
+                <div class="progress-bar">
+                    <div class="progress-fill progress-high" style="width: {% if metrics.total_tickets > 0 %}{{ (metrics.by_priority.get('high', 0) / metrics.total_tickets * 100)|round }}{% else %}0{% endif %}%;"></div>
+                </div>
+            </div>
+
+            <div class="distribution-item">
+                <div class="dist-header">
+                    <span class="badge badge-priority-medium">Medium</span>
+                    <span class="font-bold">{{ metrics.by_priority.get('medium', 0) }}</span>
+                </div>
+                <div class="progress-bar">
+                    <div class="progress-fill progress-medium" style="width: {% if metrics.total_tickets > 0 %}{{ (metrics.by_priority.get('medium', 0) / metrics.total_tickets * 100)|round }}{% else %}0{% endif %}%;"></div>
+                </div>
+            </div>
+
+            <div class="distribution-item">
+                <div class="dist-header">
+                    <span class="badge badge-priority-low">Low</span>
+                    <span class="font-bold">{{ metrics.by_priority.get('low', 0) }}</span>
+                </div>
+                <div class="progress-bar">
+                    <div class="progress-fill progress-low" style="width: {% if metrics.total_tickets > 0 %}{{ (metrics.by_priority.get('low', 0) / metrics.total_tickets * 100)|round }}{% else %}0{% endif %}%;"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Category Distribution -->
+    <div class="card">
+        <h2 class="section-title">Incidents by Category</h2>
+        <div class="category-grid">
+            {% for cat, count in metrics.by_category.items() %}
+            <div class="category-card">
+                <div class="category-name font-bold">{{ cat }}</div>
+                <div class="category-count">{{ count }}</div>
+                <div class="category-desc text-muted">
+                    {% if metrics.total_tickets > 0 %}
+                    {{ (count / metrics.total_tickets * 100)|round }}% of total
+                    {% else %}
+                    0%
+                    {% endif %}
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+
+<!-- Team Workload Distribution -->
+<div class="card" style="margin-top: 24px;">
+    <h2 class="section-title">Support Team Workload (Active Incidents)</h2>
+    {% if metrics.agent_workloads %}
+    <div class="table-responsive">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Engineer Name</th>
+                    <th>Email Address</th>
+                    <th>Active Assigned Tickets</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for w in metrics.agent_workloads %}
+                <tr>
+                    <td class="font-bold">{{ w.display_name }}</td>
+                    <td class="font-mono text-muted">{{ w.email }}</td>
+                    <td>
+                        <span class="badge {% if w.active_ticket_count > 5 %}badge-warning{% elif w.active_ticket_count > 0 %}badge-primary{% else %}badge-secondary{% endif %}">
+                            {{ w.active_ticket_count }} active
+                        </span>
+                    </td>
+                    <td>
+                        {% if w.active_ticket_count > 5 %}
+                            <span class="text-warning font-bold">Heavy Load</span>
+                        {% elif w.active_ticket_count > 0 %}
+                            <span class="text-success font-bold">Optimal</span>
+                        {% else %}
+                            <span class="text-muted">Available</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p class="text-muted">No active IT support staff accounts found.</p>
+    {% endif %}
+</div>
+{% endblock %}
+

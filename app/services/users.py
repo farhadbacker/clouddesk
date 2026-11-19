@@ -1,16 +1,24 @@
 """Transactional user creation operations."""
 
 from __future__ import annotations
+from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Generic, TypeVar
 from uuid import UUID
 
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.extensions import db
 from app.models import AdministrativeAudit, PasswordSetupToken, Role, Ticket, User, UserRole
 from app.security.tokens import issue_password_token
+
+T = TypeVar("T")
+
+DEFAULT_PAGE_SIZE = 20
+MAX_PAGE_SIZE = 100
+MAX_PAGE_NUMBER = 1000
 
 _ALLOWED_INITIAL_ROLES = frozenset({"requester", "agent"})
 
@@ -365,3 +373,232 @@ def remove_role(
         valid_actor_id,
         assign=False,
     )
+
+
+@dataclass(frozen=True, slots=True)
+class UserSummary:
+    id: UUID
+    email: str
+    display_name: str
+    is_active: bool
+    roles: tuple[str, ...]
+    created_at: datetime
+    updated_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class UserDetail(UserSummary):
+    pass
+
+
+@dataclass(frozen=True, slots=True)
+class RoleResult:
+    id: UUID
+    name: str
+    description: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class AuditLogResult:
+    id: UUID
+    actor_user_id: UUID | None
+    actor_display_name: str | None
+    target_user_id: UUID
+    target_display_name: str | None
+    event_type: str
+    role_name: str | None
+    details: dict[str, object] | None
+    created_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class PageResult(Generic[T]):
+    items: tuple[T, ...]
+    page: int
+    per_page: int
+    total: int
+    total_pages: int
+
+
+def _page_values(page: object, per_page: object) -> tuple[int, int]:
+    if type(page) is not int or page < 1 or page > MAX_PAGE_NUMBER:
+        raise InvalidUserDataError(
+            f"page must be between 1 and {MAX_PAGE_NUMBER}"
+        )
+    if type(per_page) is not int or per_page < 1 or per_page > MAX_PAGE_SIZE:
+        raise InvalidUserDataError(f"per_page must be between 1 and {MAX_PAGE_SIZE}")
+    return page, per_page
+
+
+def _page_result(items, *, page: int, per_page: int, total: int) -> PageResult:
+    pages = (total + per_page - 1) // per_page
+    return PageResult(tuple(items), page, per_page, total, pages)
+
+
+def list_users(
+    *,
+    is_active: bool | None = None,
+    page: int = 1,
+    per_page: int = DEFAULT_PAGE_SIZE,
+) -> PageResult[UserSummary]:
+    page_number, size = _page_values(page, per_page)
+    statement = select(User).options(
+        selectinload(User.role_assignments).selectinload(UserRole.role)
+    )
+    count_statement = select(func.count()).select_from(User)
+    if is_active is not None:
+        if type(is_active) is not bool:
+            raise InvalidUserDataError("is_active filter must be a boolean")
+        statement = statement.where(User.is_active == is_active)
+        count_statement = count_statement.where(User.is_active == is_active)
+
+    with Session(bind=db.engine, expire_on_commit=False) as session:
+        total = session.scalar(count_statement) or 0
+        records = session.scalars(
+            statement.order_by(User.created_at.desc(), User.id.desc())
+            .offset((page_number - 1) * size)
+            .limit(size)
+        ).all()
+        items = [
+            UserSummary(
+                id=u.id,
+                email=u.email,
+                display_name=u.display_name,
+                is_active=u.is_active,
+                roles=tuple(sorted(a.role.name for a in u.role_assignments if a.role)),
+                created_at=u.created_at,
+                updated_at=u.updated_at,
+            )
+            for u in records
+        ]
+        return _page_result(items, page=page_number, per_page=size, total=total)
+
+
+def get_user_detail(user_id: UUID) -> UserDetail:
+    if not isinstance(user_id, UUID):
+        raise InvalidUserDataError("user_id must be a UUID")
+    with Session(bind=db.engine, expire_on_commit=False) as session:
+        user = session.scalar(
+            select(User)
+            .options(selectinload(User.role_assignments).selectinload(UserRole.role))
+            .where(User.id == user_id)
+        )
+        if user is None:
+            raise UserNotFoundError("user account was not found")
+        return UserDetail(
+            id=user.id,
+            email=user.email,
+            display_name=user.display_name,
+            is_active=user.is_active,
+            roles=tuple(sorted(a.role.name for a in user.role_assignments if a.role)),
+            created_at=user.created_at,
+            updated_at=user.updated_at,
+        )
+
+
+def get_user_by_email(email: str) -> UserDetail:
+    normalized = normalize_email(email)
+    with Session(bind=db.engine, expire_on_commit=False) as session:
+        user = session.scalar(
+            select(User)
+            .options(selectinload(User.role_assignments).selectinload(UserRole.role))
+            .where(User.email == normalized)
+        )
+        if user is None:
+            raise UserNotFoundError("user account was not found")
+        return UserDetail(
+            id=user.id,
+            email=user.email,
+            display_name=user.display_name,
+            is_active=user.is_active,
+            roles=tuple(sorted(a.role.name for a in user.role_assignments if a.role)),
+            created_at=user.created_at,
+            updated_at=user.updated_at,
+        )
+
+
+def create_user_with_detail(
+    *,
+    email: object,
+    display_name: object,
+    initial_role: object,
+    actor_user_id: UUID | None = None,
+) -> tuple[UserDetail, str]:
+    token = create_user(
+        email=email,
+        display_name=display_name,
+        initial_role=initial_role,
+        actor_user_id=actor_user_id,
+    )
+    detail = get_user_by_email(str(email))
+    return detail, token
+
+
+def list_roles() -> tuple[RoleResult, ...]:
+    with Session(bind=db.engine, expire_on_commit=False) as session:
+        roles = session.scalars(select(Role).order_by(Role.name)).all()
+        return tuple(
+            RoleResult(id=r.id, name=r.name, description=r.description)
+            for r in roles
+        )
+
+
+def list_support_agents() -> tuple[UserSummary, ...]:
+    """Return active users with agent or administrator roles eligible for assignment."""
+    with Session(bind=db.engine, expire_on_commit=False) as session:
+        users = session.scalars(
+            select(User)
+            .join(UserRole, UserRole.user_id == User.id)
+            .join(Role, Role.id == UserRole.role_id)
+            .where(Role.name.in_(("agent", "administrator")), User.is_active.is_(True))
+            .distinct()
+            .order_by(User.display_name)
+        ).all()
+        return tuple(
+            UserSummary(
+                id=u.id,
+                email=u.email,
+                display_name=u.display_name,
+                is_active=u.is_active,
+                roles=(),
+                created_at=u.created_at,
+                updated_at=u.updated_at,
+            )
+            for u in users
+        )
+
+
+def list_audit_logs(
+    *,
+    page: int = 1,
+    per_page: int = DEFAULT_PAGE_SIZE,
+) -> PageResult[AuditLogResult]:
+    page_number, size = _page_values(page, per_page)
+    statement = select(AdministrativeAudit).options(
+        selectinload(AdministrativeAudit.actor),
+        selectinload(AdministrativeAudit.target_user),
+        selectinload(AdministrativeAudit.role),
+    )
+    count_statement = select(func.count()).select_from(AdministrativeAudit)
+    with Session(bind=db.engine, expire_on_commit=False) as session:
+        total = session.scalar(count_statement) or 0
+        records = session.scalars(
+            statement.order_by(AdministrativeAudit.created_at.desc(), AdministrativeAudit.id.desc())
+            .offset((page_number - 1) * size)
+            .limit(size)
+        ).all()
+        items = [
+            AuditLogResult(
+                id=a.id,
+                actor_user_id=a.actor_user_id,
+                actor_display_name=a.actor.display_name if a.actor else None,
+                target_user_id=a.target_user_id,
+                target_display_name=a.target_user.display_name if a.target_user else None,
+                event_type=a.event_type,
+                role_name=a.role.name if a.role else None,
+                details=a.details,
+                created_at=a.created_at,
+            )
+            for a in records
+        ]
+        return _page_result(items, page=page_number, per_page=size, total=total)

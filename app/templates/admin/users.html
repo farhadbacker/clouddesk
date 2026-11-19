@@ -1,0 +1,294 @@
+{% extends "base.html" %}
+
+{% block title %}User Administration{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">User Governance</h1>
+        <p class="page-subtitle">Provision employee accounts, manage authorization roles, and control access state.</p>
+    </div>
+    <div class="header-actions">
+        <a href="{{ url_for('views_admin.audit_log') }}" class="btn btn-secondary">📜 Audit Trail</a>
+        <button id="btn-open-create-modal" class="btn btn-primary">+ Provision New User</button>
+    </div>
+</div>
+
+<!-- Quick Link Bar -->
+<div class="tab-nav">
+    <a href="{{ url_for('views_admin.user_management') }}" class="tab-item active">Employees & Roles</a>
+    <a href="{{ url_for('views_admin.audit_log') }}" class="tab-item">Audit Trail</a>
+</div>
+
+<!-- Modal for User Provisioning -->
+<div id="provision-modal" class="modal-backdrop" style="display: none;">
+    <div class="modal-card">
+        <div class="modal-header">
+            <h2 class="modal-title">Provision New Employee</h2>
+            <button id="btn-close-modal" class="modal-close">&times;</button>
+        </div>
+        <div id="modal-error" class="alert alert-error" style="display: none;"></div>
+        <div id="modal-success" class="alert alert-success" style="display: none;"></div>
+
+        <form id="provision-user-form">
+            <div class="form-group">
+                <label for="prov-email" class="form-label">Company Email <span class="required">*</span></label>
+                <input type="email" id="prov-email" class="form-control" required placeholder="employee@technova.test">
+            </div>
+
+            <div class="form-group">
+                <label for="prov-name" class="form-label">Full Display Name <span class="required">*</span></label>
+                <input type="text" id="prov-name" class="form-control" maxlength="120" required placeholder="e.g. Priya Sharma">
+            </div>
+
+            <div class="form-group">
+                <label for="prov-role" class="form-label">Initial Role <span class="required">*</span></label>
+                <select id="prov-role" class="form-control" required>
+                    <option value="requester" selected>Requester (Standard Employee)</option>
+                    <option value="agent">Agent (IT Support Staff)</option>
+                </select>
+                <span class="form-hint">Administrators can grant additional roles after account creation.</span>
+            </div>
+
+            <div class="form-actions">
+                <button type="submit" id="btn-submit-provision" class="btn btn-primary">Create Account</button>
+                <button type="button" id="btn-cancel-modal" class="btn btn-secondary">Close</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Filter Bar -->
+<div class="card filter-card">
+    <div class="filter-row">
+        <span class="filter-label">Filter by Status:</span>
+        <a href="{{ url_for('views_admin.user_management') }}" class="btn btn-sm {% if not active_filter %}btn-primary{% else %}btn-secondary{% endif %}">All Users</a>
+        <a href="{{ url_for('views_admin.user_management', is_active='true') }}" class="btn btn-sm {% if active_filter == 'true' %}btn-primary{% else %}btn-secondary{% endif %}">Active Only</a>
+        <a href="{{ url_for('views_admin.user_management', is_active='false') }}" class="btn btn-sm {% if active_filter == 'false' %}btn-primary{% else %}btn-secondary{% endif %}">Inactive Only</a>
+    </div>
+</div>
+
+<!-- Users Table Card -->
+<div class="card">
+    {% if page_result.items %}
+    <div class="table-responsive">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Display Name</th>
+                    <th>Email Address</th>
+                    <th>Roles</th>
+                    <th>Status</th>
+                    <th>Created</th>
+                    <th>Manage Roles</th>
+                    <th>Account State</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for u in page_result.items %}
+                <tr>
+                    <td class="font-bold">{{ u.display_name }}</td>
+                    <td class="font-mono">{{ u.email }}</td>
+                    <td>
+                        {% for r in u.roles %}
+                        <span class="badge role-badge role-{{ r }}">{{ r|capitalize }}</span>
+                        {% endfor %}
+                    </td>
+                    <td>
+                        {% if u.is_active %}
+                        <span class="badge badge-success">Active</span>
+                        {% else %}
+                        <span class="badge badge-error">Inactive</span>
+                        {% endif %}
+                    </td>
+                    <td class="text-muted">{{ u.created_at.strftime('%Y-%m-%d') }}</td>
+                    <td>
+                        <div class="role-action-dropdown">
+                            <select class="form-control form-control-sm role-select" data-user-id="{{ u.id }}">
+                                <option value="" disabled selected>+ Assign Role</option>
+                                {% for r in roles %}
+                                    {% if r.name not in u.roles %}
+                                    <option value="{{ r.name }}">{{ r.name|capitalize }}</option>
+                                    {% endif %}
+                                {% endfor %}
+                            </select>
+                            {% for r in u.roles %}
+                            <button class="btn-remove-role" data-user-id="{{ u.id }}" data-role="{{ r }}" title="Remove role">&times; {{ r }}</button>
+                            {% endfor %}
+                        </div>
+                    </td>
+                    <td>
+                        {% if u.id != g.current_user.user_id %}
+                            {% if u.is_active %}
+                            <button class="btn btn-sm btn-outline-error btn-toggle-state" data-user-id="{{ u.id }}" data-active="false">Deactivate</button>
+                            {% else %}
+                            <button class="btn btn-sm btn-outline-success btn-toggle-state" data-user-id="{{ u.id }}" data-active="true">Activate</button>
+                            {% endif %}
+                        {% else %}
+                            <span class="text-muted" style="font-size: 0.85rem;">(Current User)</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% if page_result.total_pages > 1 %}
+    <div class="pagination">
+        <span class="pagination-info">Page {{ page_result.page }} of {{ page_result.total_pages }} ({{ page_result.total }} users)</span>
+        <div class="pagination-buttons">
+            {% if page_result.page > 1 %}
+                <a href="{{ url_for('views_admin.user_management', page=page_result.page - 1, is_active=active_filter) }}" class="btn btn-sm btn-secondary">&laquo; Previous</a>
+            {% endif %}
+            {% if page_result.page < page_result.total_pages %}
+                <a href="{{ url_for('views_admin.user_management', page=page_result.page + 1, is_active=active_filter) }}" class="btn btn-sm btn-secondary">Next &raquo;</a>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+
+    {% else %}
+    <div class="empty-state">
+        <div class="empty-icon">👥</div>
+        <h3>No Users Found</h3>
+        <p>No user accounts match the current filter.</p>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const csrfToken = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
+
+// Modal open/close
+const modal = document.getElementById('provision-modal');
+const btnOpen = document.getElementById('btn-open-create-modal');
+const btnClose = document.getElementById('btn-close-modal');
+const btnCancel = document.getElementById('btn-cancel-modal');
+
+btnOpen.addEventListener('click', () => { modal.style.display = 'flex'; });
+btnClose.addEventListener('click', () => { modal.style.display = 'none'; });
+btnCancel.addEventListener('click', () => { modal.style.display = 'none'; });
+
+// User provisioning form
+const provForm = document.getElementById('provision-user-form');
+provForm.addEventListener('submit', async function(e) {
+    e.preventDefault();
+    const email = document.getElementById('prov-email').value.trim();
+    const display_name = document.getElementById('prov-name').value.trim();
+    const initial_role = document.getElementById('prov-role').value;
+    const errorBox = document.getElementById('modal-error');
+    const successBox = document.getElementById('modal-success');
+    const submitBtn = document.getElementById('btn-submit-provision');
+
+    errorBox.style.display = 'none';
+    successBox.style.display = 'none';
+    submitBtn.disabled = true;
+
+    try {
+        const resp = await fetch('/api/v1/admin/users', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
+            body: JSON.stringify({ email, display_name, initial_role })
+        });
+        const data = await resp.json();
+        if (resp.ok) {
+            const setupUrl = window.location.origin + '/password-setup#token=' + data.data.setup_token;
+            successBox.innerHTML = `<strong>Account Created Successfully!</strong><br>One-Time Setup Link:<br><input type="text" class="form-control form-control-sm" style="margin-top: 8px;" readonly value="${setupUrl}"><br><small>Share this secure link with the employee to configure their password.</small>`;
+            successBox.style.display = 'block';
+            provForm.reset();
+            setTimeout(() => { window.location.reload(); }, 4000);
+        } else {
+            errorBox.textContent = data.error?.message || 'Failed to create user.';
+            errorBox.style.display = 'block';
+            submitBtn.disabled = false;
+        }
+    } catch (err) {
+        errorBox.textContent = 'Network error occurred.';
+        errorBox.style.display = 'block';
+        submitBtn.disabled = false;
+    }
+});
+
+// Toggle Active/Inactive state
+document.querySelectorAll('.btn-toggle-state').forEach(btn => {
+    btn.addEventListener('click', async function() {
+        const userId = this.getAttribute('data-user-id');
+        const isActive = this.getAttribute('data-active') === 'true';
+        const actionLabel = isActive ? 'activate' : 'deactivate';
+
+        if (!confirm(`Are you sure you want to ${actionLabel} this user?`)) return;
+
+        btn.disabled = true;
+        try {
+            const resp = await fetch(`/api/v1/admin/users/${userId}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
+                body: JSON.stringify({ is_active: isActive })
+            });
+            if (resp.ok) window.location.reload();
+            else {
+                const err = await resp.json();
+                alert(err.error?.message || 'Failed to change user state.');
+                btn.disabled = false;
+            }
+        } catch (e) {
+            alert('Network error.');
+            btn.disabled = false;
+        }
+    });
+});
+
+// Assign role
+document.querySelectorAll('.role-select').forEach(sel => {
+    sel.addEventListener('change', async function() {
+        const role = this.value;
+        const userId = this.getAttribute('data-user-id');
+        if (!role) return;
+
+        try {
+            const resp = await fetch(`/api/v1/admin/users/${userId}/roles/${role}`, {
+                method: 'PUT',
+                headers: { 'X-CSRFToken': csrfToken }
+            });
+            if (resp.ok) window.location.reload();
+            else {
+                const err = await resp.json();
+                alert(err.error?.message || 'Failed to assign role.');
+                this.value = '';
+            }
+        } catch (e) {
+            alert('Network error.');
+            this.value = '';
+        }
+    });
+});
+
+// Remove role
+document.querySelectorAll('.btn-remove-role').forEach(btn => {
+    btn.addEventListener('click', async function() {
+        const userId = this.getAttribute('data-user-id');
+        const role = this.getAttribute('data-role');
+
+        if (!confirm(`Are you sure you want to remove the '${role}' role from this user?`)) return;
+
+        try {
+            const resp = await fetch(`/api/v1/admin/users/${userId}/roles/${role}`, {
+                method: 'DELETE',
+                headers: { 'X-CSRFToken': csrfToken }
+            });
+            if (resp.ok) window.location.reload();
+            else {
+                const err = await resp.json();
+                alert(err.error?.message || 'Failed to remove role.');
+            }
+        } catch (e) {
+            alert('Network error.');
+        }
+    });
+});
+</script>
+{% endblock %}
+

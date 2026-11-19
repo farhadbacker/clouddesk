@@ -1,0 +1,331 @@
+{% extends "base.html" %}
+
+{% block title %}Manage {{ ticket.ticket_number }} - IT Support{% endblock %}
+
+{% block content %}
+<div class="breadcrumb">
+    <a href="{{ url_for('views_agent.support_queue') }}">&larr; Back to Support Queue</a>
+</div>
+
+<div class="ticket-header-card card">
+    <div class="ticket-header-main">
+        <div class="ticket-ref-badge font-mono">{{ ticket.ticket_number }}</div>
+        <h1 class="ticket-title">{{ ticket.title }}</h1>
+        <div class="ticket-meta-tags">
+            <span class="badge badge-status-{{ ticket.status }}" id="badge-status">{{ ticket.status|replace('_', ' ')|capitalize }}</span>
+            <span class="badge badge-priority-{{ ticket.priority }}" id="badge-priority">{{ ticket.priority|capitalize }} Priority</span>
+            <span class="badge badge-category">{{ ticket.category }}</span>
+        </div>
+    </div>
+
+    <!-- Agent Quick Action Bar -->
+    {% if ticket.status != 'closed' %}
+    <div class="agent-action-bar">
+        <div class="action-bar-label"><strong>Workflow Actions:</strong></div>
+        <div class="action-bar-buttons" id="status-action-buttons">
+            {% if ticket.status == 'open' %}
+                <button class="btn btn-primary btn-sm status-btn" data-status="in_progress">Start Progress (In Progress)</button>
+                <button class="btn btn-secondary btn-sm status-btn" data-status="waiting_for_requester">Request Info from Employee</button>
+            {% elif ticket.status == 'in_progress' %}
+                <button class="btn btn-success btn-sm status-btn" data-status="resolved">Mark as Resolved</button>
+                <button class="btn btn-secondary btn-sm status-btn" data-status="waiting_for_requester">Waiting for Requester</button>
+            {% elif ticket.status == 'waiting_for_requester' %}
+                <button class="btn btn-primary btn-sm status-btn" data-status="in_progress">Resume Work (In Progress)</button>
+            {% elif ticket.status == 'resolved' %}
+                <span class="text-muted">Awaiting confirmation from requester.</span>
+            {% endif %}
+        </div>
+    </div>
+    {% else %}
+    <div class="alert alert-secondary">
+        <strong>Ticket Closed:</strong> This incident is completed and read-only.
+    </div>
+    {% endif %}
+</div>
+
+<div class="ticket-layout">
+    <div class="ticket-main-col">
+        <!-- Description Card -->
+        <div class="card">
+            <h2 class="section-title">Incident Description</h2>
+            <div class="ticket-description">
+                {{ ticket.description|e|replace('\n', '<br>')|safe }}
+            </div>
+        </div>
+
+        <!-- Comments & Internal Updates -->
+        <div class="card comments-section">
+            <h2 class="section-title">Ticket Updates & Discussion ({{ comments|length }})</h2>
+            
+            <div class="comments-list" id="comments-list">
+                {% if comments %}
+                    {% for c in comments %}
+                    <div class="comment-item">
+                        <div class="comment-header">
+                            <span class="comment-author font-bold">{{ c.author_display_name }}</span>
+                            <span class="comment-time text-muted">{{ c.created_at.strftime('%Y-%m-%d %H:%M UTC') }}</span>
+                        </div>
+                        <div class="comment-body">
+                            {{ c.body|e|replace('\n', '<br>')|safe }}
+                        </div>
+                    </div>
+                    {% endfor %}
+                {% else %}
+                    <p class="text-muted" id="no-comments-msg">No comments recorded yet.</p>
+                {% endif %}
+            </div>
+
+            {% if ticket.status != 'closed' %}
+            <div class="add-comment-box">
+                <h3 class="subsection-title">Post Update or Response</h3>
+                <div id="comment-error" class="alert alert-error" style="display: none;"></div>
+                <form id="add-comment-form">
+                    <div class="form-group">
+                        <textarea id="comment-body" class="form-control textarea" rows="4" maxlength="5000" required placeholder="Type an update for the employee or document technical resolution steps..."></textarea>
+                    </div>
+                    <button type="submit" id="comment-submit-btn" class="btn btn-primary">Post Update</button>
+                </form>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="ticket-sidebar-col">
+        <!-- Triage Controls Card -->
+        {% if ticket.status != 'closed' %}
+        <div class="card sidebar-card triage-card">
+            <h3 class="sidebar-title">Triage & Management</h3>
+            
+            <!-- Assignment Section -->
+            <div class="triage-section">
+                <label for="assignee-select" class="form-label font-bold">Assignee</label>
+                <div class="assignment-control">
+                    <select id="assignee-select" class="form-control form-control-sm">
+                        <option value="">-- Unassigned --</option>
+                        {% for agent in agents %}
+                        <option value="{{ agent.id }}" {% if ticket.assignee_id and (ticket.assignee_id)|string == (agent.id)|string %}selected{% endif %}>
+                            {{ agent.display_name }}
+                        </option>
+                        {% endfor %}
+                    </select>
+                    <button id="btn-save-assignee" class="btn btn-sm btn-secondary">Assign</button>
+                </div>
+                {% if g.current_user and (not ticket.assignee_id or (ticket.assignee_id)|string != (g.current_user.user_id)|string) %}
+                <button id="btn-assign-to-me" class="btn btn-sm btn-link" style="padding: 4px 0;">&rarr; Assign to myself</button>
+                {% endif %}
+            </div>
+
+            <!-- Priority Section -->
+            <div class="triage-section" style="margin-top: 16px;">
+                <label for="priority-select" class="form-label font-bold">Priority</label>
+                <div class="assignment-control">
+                    <select id="priority-select" class="form-control form-control-sm">
+                        <option value="low" {% if ticket.priority == 'low' %}selected{% endif %}>Low</option>
+                        <option value="medium" {% if ticket.priority == 'medium' %}selected{% endif %}>Medium</option>
+                        <option value="high" {% if ticket.priority == 'high' %}selected{% endif %}>High</option>
+                        <option value="urgent" {% if ticket.priority == 'urgent' %}selected{% endif %}>Urgent</option>
+                    </select>
+                    <button id="btn-save-priority" class="btn btn-sm btn-secondary">Update</button>
+                </div>
+            </div>
+        </div>
+        {% endif %}
+
+        <!-- Metadata Card -->
+        <div class="card sidebar-card">
+            <h3 class="sidebar-title">Incident Details</h3>
+            <dl class="meta-list">
+                <dt>Ticket Ref</dt>
+                <dd class="font-mono">{{ ticket.ticket_number }}</dd>
+
+                <dt>Category</dt>
+                <dd>{{ ticket.category }}</dd>
+
+                <dt>Current Status</dt>
+                <dd><span class="badge badge-status-{{ ticket.status }}">{{ ticket.status|replace('_', ' ')|capitalize }}</span></dd>
+
+                <dt>Created Date</dt>
+                <dd class="text-muted">{{ ticket.created_at.strftime('%Y-%m-%d %H:%M') }}</dd>
+
+                <dt>Last Updated</dt>
+                <dd class="text-muted">{{ ticket.updated_at.strftime('%Y-%m-%d %H:%M') }}</dd>
+
+                {% if ticket.resolved_at %}
+                <dt>Resolved At</dt>
+                <dd class="text-muted">{{ ticket.resolved_at.strftime('%Y-%m-%d %H:%M') }}</dd>
+                {% endif %}
+
+                {% if ticket.closed_at %}
+                <dt>Closed At</dt>
+                <dd class="text-muted">{{ ticket.closed_at.strftime('%Y-%m-%d %H:%M') }}</dd>
+                {% endif %}
+            </dl>
+        </div>
+
+        <!-- Activity Audit Card -->
+        <div class="card sidebar-card">
+            <h3 class="sidebar-title">Activity Audit Trail</h3>
+            <ul class="activity-timeline">
+                {% for act in activity %}
+                <li class="activity-item">
+                    <div class="activity-marker"></div>
+                    <div class="activity-content">
+                        <span class="activity-event font-bold">{{ act.event_type|replace('_', ' ')|capitalize }}</span>
+                        {% if act.old_value and act.new_value %}
+                        <div class="activity-diff text-muted">
+                            {% for k, v in act.new_value.items() %}
+                                {{ k }}: {{ v }}
+                            {% endfor %}
+                        </div>
+                        {% endif %}
+                        <span class="activity-time text-muted">{{ act.created_at.strftime('%m-%d %H:%M UTC') }}</span>
+                    </div>
+                </li>
+                {% endfor %}
+            </ul>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const ticketId = "{{ ticket.id }}";
+const currentUserId = "{{ g.current_user.user_id }}";
+const csrfToken = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
+
+// Status transition buttons
+document.querySelectorAll('.status-btn').forEach(btn => {
+    btn.addEventListener('click', async function() {
+        const targetStatus = this.getAttribute('data-status');
+        btn.disabled = true;
+        try {
+            const resp = await fetch(`/api/v1/tickets/${ticketId}/status`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
+                body: JSON.stringify({ status: targetStatus })
+            });
+            if (resp.ok) {
+                window.location.reload();
+            } else {
+                const err = await resp.json();
+                alert(err.error?.message || 'Failed to change status.');
+                btn.disabled = false;
+            }
+        } catch (e) {
+            alert('Network error occurred.');
+            btn.disabled = false;
+        }
+    });
+});
+
+// Assignee change
+const btnSaveAssignee = document.getElementById('btn-save-assignee');
+if (btnSaveAssignee) {
+    btnSaveAssignee.addEventListener('click', async function() {
+        const select = document.getElementById('assignee-select');
+        const assignee_id = select.value ? select.value : null;
+        btnSaveAssignee.disabled = true;
+        try {
+            const resp = await fetch(`/api/v1/tickets/${ticketId}/assign`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
+                body: JSON.stringify({ assignee_id })
+            });
+            if (resp.ok) {
+                window.location.reload();
+            } else {
+                const err = await resp.json();
+                alert(err.error?.message || 'Failed to update assignee.');
+                btnSaveAssignee.disabled = false;
+            }
+        } catch (e) {
+            alert('Network error.');
+            btnSaveAssignee.disabled = false;
+        }
+    });
+}
+
+// Quick "Assign to me" button
+const btnAssignMe = document.getElementById('btn-assign-to-me');
+if (btnAssignMe) {
+    btnAssignMe.addEventListener('click', async function() {
+        btnAssignMe.disabled = true;
+        const resp = await fetch(`/api/v1/tickets/${ticketId}/assign`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
+            body: JSON.stringify({ assignee_id: currentUserId })
+        });
+        if (resp.ok) window.location.reload();
+        else alert('Failed to assign ticket to yourself.');
+    });
+}
+
+// Priority change
+const btnSavePriority = document.getElementById('btn-save-priority');
+if (btnSavePriority) {
+    btnSavePriority.addEventListener('click', async function() {
+        const select = document.getElementById('priority-select');
+        const priority = select.value;
+        btnSavePriority.disabled = true;
+        try {
+            const resp = await fetch(`/api/v1/tickets/${ticketId}/priority`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
+                body: JSON.stringify({ priority })
+            });
+            if (resp.ok) {
+                window.location.reload();
+            } else {
+                const err = await resp.json();
+                alert(err.error?.message || 'Failed to update priority.');
+                btnSavePriority.disabled = false;
+            }
+        } catch (e) {
+            alert('Network error.');
+            btnSavePriority.disabled = false;
+        }
+    });
+}
+
+// Comment submission
+const commentForm = document.getElementById('add-comment-form');
+if (commentForm) {
+    commentForm.addEventListener('submit', async function(e) {
+        e.preventDefault();
+        const bodyInput = document.getElementById('comment-body');
+        const submitBtn = document.getElementById('comment-submit-btn');
+        const errorBox = document.getElementById('comment-error');
+        errorBox.style.display = 'none';
+
+        const body = bodyInput.value.trim();
+        if (!body) return;
+
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Posting...';
+
+        try {
+            const resp = await fetch(`/api/v1/tickets/${ticketId}/comments`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
+                body: JSON.stringify({ body })
+            });
+            if (resp.ok) {
+                window.location.reload();
+            } else {
+                const data = await resp.json();
+                errorBox.textContent = data.error?.message || 'Failed to post comment.';
+                errorBox.style.display = 'block';
+                submitBtn.disabled = false;
+                submitBtn.textContent = 'Post Update';
+            }
+        } catch (err) {
+            errorBox.textContent = 'Network error.';
+            errorBox.style.display = 'block';
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'Post Update';
+        }
+    });
+}
+</script>
+{% endblock %}

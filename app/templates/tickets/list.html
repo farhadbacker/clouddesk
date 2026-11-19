@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+
+{% block title %}My Tickets{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">My Tickets</h1>
+        <p class="page-subtitle">Track and manage your submitted IT support requests.</p>
+    </div>
+    <div>
+        <a href="{{ url_for('views_tickets.new_ticket') }}" class="btn btn-primary">+ Create New Ticket</a>
+    </div>
+</div>
+
+<div class="card">
+    {% if page_result.items %}
+    <div class="table-responsive">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Reference</th>
+                    <th>Title</th>
+                    <th>Category</th>
+                    <th>Priority</th>
+                    <th>Status</th>
+                    <th>Created</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for ticket in page_result.items %}
+                <tr>
+                    <td class="font-mono text-bold">{{ ticket.ticket_number }}</td>
+                    <td>
+                        <a href="{{ url_for('views_tickets.ticket_detail', ticket_id=ticket.id) }}" class="table-link">
+                            {{ ticket.title }}
+                        </a>
+                    </td>
+                    <td><span class="badge badge-category">{{ ticket.category }}</span></td>
+                    <td><span class="badge badge-priority-{{ ticket.priority }}">{{ ticket.priority|capitalize }}</span></td>
+                    <td><span class="badge badge-status-{{ ticket.status }}">{{ ticket.status|replace('_', ' ')|capitalize }}</span></td>
+                    <td class="text-muted">{{ ticket.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+                    <td>
+                        <a href="{{ url_for('views_tickets.ticket_detail', ticket_id=ticket.id) }}" class="btn btn-sm btn-secondary">
+                            View
+                        </a>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% if page_result.total_pages > 1 %}
+    <div class="pagination">
+        <span class="pagination-info">Page {{ page_result.page }} of {{ page_result.total_pages }} ({{ page_result.total }} total tickets)</span>
+        <div class="pagination-buttons">
+            {% if page_result.page > 1 %}
+                <a href="{{ url_for('views_tickets.list_tickets', page=page_result.page - 1) }}" class="btn btn-sm btn-secondary">&laquo; Previous</a>
+            {% endif %}
+            {% if page_result.page < page_result.total_pages %}
+                <a href="{{ url_for('views_tickets.list_tickets', page=page_result.page + 1) }}" class="btn btn-sm btn-secondary">Next &raquo;</a>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+
+    {% else %}
+    <div class="empty-state">
+        <div class="empty-icon">📂</div>
+        <h3>No Tickets Found</h3>
+        <p>You have not submitted any support tickets yet. Need technical assistance?</p>
+        <a href="{{ url_for('views_tickets.new_ticket') }}" class="btn btn-primary">Create Your First Ticket</a>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}
+

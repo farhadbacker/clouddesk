@@ -7,7 +7,9 @@ from flask import Flask, jsonify
 from flask_wtf.csrf import CSRFError
 
 from app import models  # noqa: F401 - register models for Flask-Migrate
+from app.api.admin import admin_blueprint
 from app.api.auth import auth_blueprint
+from app.api.dashboard import dashboard_blueprint
 from app.api.errors import register_api_error_handlers
 from app.api.tickets import tickets_blueprint
 from app.cli import account_cli
@@ -15,6 +17,11 @@ from app.config import Config
 from app.extensions import csrf, db, migrate
 from app.health import health_blueprint
 from app.security.sessions import init_session_management
+from app.views.admin import views_admin_blueprint
+from app.views.agent import views_agent_blueprint
+from app.views.auth import views_auth_blueprint
+from app.views.dashboard import views_dashboard_blueprint
+from app.views.tickets import views_tickets_blueprint
 
 
 def create_app(config_overrides: Mapping[str, Any] | None = None) -> Flask:
@@ -40,7 +47,14 @@ def create_app(config_overrides: Mapping[str, Any] | None = None) -> Flask:
     init_session_management(app)
     app.register_blueprint(health_blueprint)
     app.register_blueprint(auth_blueprint)
+    app.register_blueprint(admin_blueprint)
+    app.register_blueprint(dashboard_blueprint)
     app.register_blueprint(tickets_blueprint)
+    app.register_blueprint(views_auth_blueprint)
+    app.register_blueprint(views_tickets_blueprint)
+    app.register_blueprint(views_agent_blueprint)
+    app.register_blueprint(views_admin_blueprint)
+    app.register_blueprint(views_dashboard_blueprint)
     register_api_error_handlers(app)
     app.cli.add_command(account_cli)
 

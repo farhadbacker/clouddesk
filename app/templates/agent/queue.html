@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+
+{% block title %}Support Queue{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">IT Support Queue</h1>
+        <p class="page-subtitle">Central triage and incident management queue for TechNova IT staff.</p>
+    </div>
+    <div class="header-actions">
+        <a href="{{ url_for('views_dashboard.dashboard_view') }}" class="btn btn-secondary">📊 View Metrics</a>
+    </div>
+</div>
+
+<!-- Filters Card -->
+<div class="card filter-card">
+    <form method="GET" action="{{ url_for('views_agent.support_queue') }}" class="filter-form">
+        <div class="filter-row">
+            <div class="filter-item">
+                <label for="status" class="filter-label">Status</label>
+                <select name="status" id="status" class="form-control form-control-sm">
+                    <option value="">All Statuses</option>
+                    <option value="open" {% if active_filters.get('status') == 'open' %}selected{% endif %}>Open</option>
+                    <option value="in_progress" {% if active_filters.get('status') == 'in_progress' %}selected{% endif %}>In Progress</option>
+                    <option value="waiting_for_requester" {% if active_filters.get('status') == 'waiting_for_requester' %}selected{% endif %}>Waiting for Requester</option>
+                    <option value="resolved" {% if active_filters.get('status') == 'resolved' %}selected{% endif %}>Resolved</option>
+                    <option value="closed" {% if active_filters.get('status') == 'closed' %}selected{% endif %}>Closed</option>
+                </select>
+            </div>
+
+            <div class="filter-item">
+                <label for="priority" class="filter-label">Priority</label>
+                <select name="priority" id="priority" class="form-control form-control-sm">
+                    <option value="">All Priorities</option>
+                    <option value="urgent" {% if active_filters.get('priority') == 'urgent' %}selected{% endif %}>Urgent</option>
+                    <option value="high" {% if active_filters.get('priority') == 'high' %}selected{% endif %}>High</option>
+                    <option value="medium" {% if active_filters.get('priority') == 'medium' %}selected{% endif %}>Medium</option>
+                    <option value="low" {% if active_filters.get('priority') == 'low' %}selected{% endif %}>Low</option>
+                </select>
+            </div>
+
+            <div class="filter-item">
+                <label for="category" class="filter-label">Category</label>
+                <select name="category" id="category" class="form-control form-control-sm">
+                    <option value="">All Categories</option>
+                    <option value="Hardware" {% if active_filters.get('category') == 'Hardware' %}selected{% endif %}>Hardware</option>
+                    <option value="Software" {% if active_filters.get('category') == 'Software' %}selected{% endif %}>Software</option>
+                    <option value="Network" {% if active_filters.get('category') == 'Network' %}selected{% endif %}>Network</option>
+                    <option value="Access" {% if active_filters.get('category') == 'Access' %}selected{% endif %}>Access</option>
+                    <option value="Other" {% if active_filters.get('category') == 'Other' %}selected{% endif %}>Other</option>
+                </select>
+            </div>
+
+            <div class="filter-item">
+                <label for="assignee_id" class="filter-label">Assignee</label>
+                <select name="assignee_id" id="assignee_id" class="form-control form-control-sm">
+                    <option value="">All Staff</option>
+                    {% for agent in agents %}
+                    <option value="{{ agent.id }}" {% if active_filters.get('assignee_id') == (agent.id)|string %}selected{% endif %}>
+                        {{ agent.display_name }}
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="filter-actions-item">
+                <button type="submit" class="btn btn-sm btn-primary">Apply Filters</button>
+                <a href="{{ url_for('views_agent.support_queue') }}" class="btn btn-sm btn-secondary">Reset</a>
+            </div>
+        </div>
+    </form>
+</div>
+
+<!-- Queue Table Card -->
+<div class="card">
+    {% if page_result.items %}
+    <div class="table-responsive">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Ref</th>
+                    <th>Title</th>
+                    <th>Category</th>
+                    <th>Priority</th>
+                    <th>Status</th>
+                    <th>Assignee</th>
+                    <th>Created</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for ticket in page_result.items %}
+                <tr>
+                    <td class="font-mono text-bold">{{ ticket.ticket_number }}</td>
+                    <td>
+                        <a href="{{ url_for('views_agent.ticket_detail', ticket_id=ticket.id) }}" class="table-link">
+                            {{ ticket.title }}
+                        </a>
+                    </td>
+                    <td><span class="badge badge-category">{{ ticket.category }}</span></td>
+                    <td><span class="badge badge-priority-{{ ticket.priority }}">{{ ticket.priority|capitalize }}</span></td>
+                    <td><span class="badge badge-status-{{ ticket.status }}">{{ ticket.status|replace('_', ' ')|capitalize }}</span></td>
+                    <td>
+                        {% if ticket.assignee_id %}
+                            <span class="assignee-tag">Assigned</span>
+                        {% else %}
+                            <span class="badge badge-unassigned">Unassigned</span>
+                        {% endif %}
+                    </td>
+                    <td class="text-muted">{{ ticket.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+                    <td>
+                        <a href="{{ url_for('views_agent.ticket_detail', ticket_id=ticket.id) }}" class="btn btn-sm btn-primary">
+                            Manage
+                        </a>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% if page_result.total_pages > 1 %}
+    <div class="pagination">
+        <span class="pagination-info">Page {{ page_result.page }} of {{ page_result.total_pages }} ({{ page_result.total }} tickets)</span>
+        <div class="pagination-buttons">
+            {% if page_result.page > 1 %}
+                <a href="{{ url_for('views_agent.support_queue', page=page_result.page - 1, **active_filters) }}" class="btn btn-sm btn-secondary">&laquo; Previous</a>
+            {% endif %}
+            {% if page_result.page < page_result.total_pages %}
+                <a href="{{ url_for('views_agent.support_queue', page=page_result.page + 1, **active_filters) }}" class="btn btn-sm btn-secondary">Next &raquo;</a>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+
+    {% else %}
+    <div class="empty-state">
+        <div class="empty-icon">✅</div>
+        <h3>No Matching Tickets in Queue</h3>
+        <p>No tickets match the selected filters, or all open incidents are resolved.</p>
+        <a href="{{ url_for('views_agent.support_queue') }}" class="btn btn-secondary">Clear Filters</a>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+
+{% block title %}Create New Ticket{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Submit Support Request</h1>
+        <p class="page-subtitle">Describe the technical issue you are experiencing.</p>
+    </div>
+    <div>
+        <a href="{{ url_for('views_tickets.list_tickets') }}" class="btn btn-secondary">&larr; Back to My Tickets</a>
+    </div>
+</div>
+
+<div class="card form-card">
+    <div id="form-error" class="alert alert-error" style="display: none;"></div>
+    
+    <form id="create-ticket-form">
+        <div class="form-group">
+            <label for="title" class="form-label">Subject / Title <span class="required">*</span></label>
+            <input type="text" id="title" name="title" class="form-control" maxlength="150" required placeholder="Brief summary of the issue (e.g. Laptop monitor flickering)">
+            <span class="form-hint">Maximum 150 characters.</span>
+        </div>
+
+        <div class="form-group">
+            <label for="category" class="form-label">Category <span class="required">*</span></label>
+            <select id="category" name="category" class="form-control" required>
+                <option value="" disabled selected>Select an incident category...</option>
+                <option value="Hardware">Hardware (Laptops, monitors, peripherals, printers)</option>
+                <option value="Software">Software (OS issues, developer tools, office suite)</option>
+                <option value="Network">Network (VPN, Wi-Fi, connectivity, DNS)</option>
+                <option value="Access">Access (Permissions, passwords, account unlocks)</option>
+                <option value="Other">Other (General IT questions and inquiries)</option>
+            </select>
+        </div>
+
+        <div class="form-group">
+            <label for="description" class="form-label">Detailed Description <span class="required">*</span></label>
+            <textarea id="description" name="description" class="form-control textarea" rows="7" maxlength="10000" required placeholder="Please provide steps to reproduce, error messages, and what you were doing when the issue occurred..."></textarea>
+            <span class="form-hint">Provide as much detail as possible to help IT resolve your issue quickly. Maximum 10,000 characters.</span>
+        </div>
+
+        <div class="form-actions">
+            <button type="submit" id="submit-btn" class="btn btn-primary">Submit Ticket</button>
+            <a href="{{ url_for('views_tickets.list_tickets') }}" class="btn btn-secondary">Cancel</a>
+        </div>
+    </form>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.getElementById('create-ticket-form').addEventListener('submit', async function(e) {
+    e.preventDefault();
+    const errorBox = document.getElementById('form-error');
+    const submitBtn = document.getElementById('submit-btn');
+    errorBox.style.display = 'none';
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Submitting...';
+
+    const title = document.getElementById('title').value.trim();
+    const category = document.getElementById('category').value;
+    const description = document.getElementById('description').value.trim();
+
+    const csrfToken = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
+
+    try {
+        const response = await fetch('/api/v1/tickets', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRFToken': csrfToken
+            },
+            body: JSON.stringify({ title, category, description })
+        });
+
+        const data = await response.json();
+        if (response.ok) {
+            window.location.href = '/tickets/' + data.data.ticket.id;
+        } else {
+            errorBox.textContent = data.error?.message || 'Failed to submit ticket. Please check your input.';
+            errorBox.style.display = 'block';
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'Submit Ticket';
+        }
+    } catch (err) {
+        errorBox.textContent = 'A network error occurred. Please try again.';
+        errorBox.style.display = 'block';
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Submit Ticket';
+    }
+});
+</script>
+{% endblock %}
+

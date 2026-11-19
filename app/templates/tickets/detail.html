@@ -1,0 +1,221 @@
+{% extends "base.html" %}
+
+{% block title %}{{ ticket.ticket_number }} - {{ ticket.title }}{% endblock %}
+
+{% block content %}
+<div class="breadcrumb">
+    <a href="{{ url_for('views_tickets.list_tickets') }}">&larr; Back to My Tickets</a>
+</div>
+
+<div class="ticket-header-card card">
+    <div class="ticket-header-main">
+        <div class="ticket-ref-badge font-mono">{{ ticket.ticket_number }}</div>
+        <h1 class="ticket-title">{{ ticket.title }}</h1>
+        <div class="ticket-meta-tags">
+            <span class="badge badge-status-{{ ticket.status }}">{{ ticket.status|replace('_', ' ')|capitalize }}</span>
+            <span class="badge badge-priority-{{ ticket.priority }}">{{ ticket.priority|capitalize }} Priority</span>
+            <span class="badge badge-category">{{ ticket.category }}</span>
+        </div>
+    </div>
+    
+    {% if ticket.status == 'resolved' %}
+    <div class="resolution-banner alert alert-info">
+        <div>
+            <strong>This ticket was marked as Resolved by IT Support.</strong>
+            <p>If the issue has been resolved to your satisfaction, please close the ticket. If you are still experiencing issues, you may reopen it.</p>
+        </div>
+        <div class="resolution-actions">
+            <button id="btn-close-ticket" class="btn btn-success">Confirm & Close Ticket</button>
+            <button id="btn-reopen-ticket" class="btn btn-warning">Reopen Ticket</button>
+        </div>
+    </div>
+    {% elif ticket.status == 'closed' %}
+    <div class="alert alert-secondary">
+        <strong>Ticket Closed:</strong> This support ticket is completed and read-only. If you have a new or recurring issue, please submit a new ticket.
+    </div>
+    {% endif %}
+</div>
+
+<div class="ticket-layout">
+    <div class="ticket-main-col">
+        <!-- Description Section -->
+        <div class="card">
+            <h2 class="section-title">Description</h2>
+            <div class="ticket-description">
+                {{ ticket.description|e|replace('\n', '<br>')|safe }}
+            </div>
+        </div>
+
+        <!-- Comments Section -->
+        <div class="card comments-section">
+            <h2 class="section-title">Communication & Updates ({{ comments|length }})</h2>
+            
+            <div class="comments-list" id="comments-list">
+                {% if comments %}
+                    {% for c in comments %}
+                    <div class="comment-item">
+                        <div class="comment-header">
+                            <span class="comment-author font-bold">{{ c.author_display_name }}</span>
+                            <span class="comment-time text-muted">{{ c.created_at.strftime('%Y-%m-%d %H:%M UTC') }}</span>
+                        </div>
+                        <div class="comment-body">
+                            {{ c.body|e|replace('\n', '<br>')|safe }}
+                        </div>
+                    </div>
+                    {% endfor %}
+                {% else %}
+                    <p class="text-muted" id="no-comments-msg">No comments have been posted yet.</p>
+                {% endif %}
+            </div>
+
+            {% if ticket.status != 'closed' %}
+            <div class="add-comment-box">
+                <h3 class="subsection-title">Add a Reply</h3>
+                <div id="comment-error" class="alert alert-error" style="display: none;"></div>
+                <form id="add-comment-form">
+                    <div class="form-group">
+                        <textarea id="comment-body" class="form-control textarea" rows="4" maxlength="5000" required placeholder="Type your response or update here..."></textarea>
+                    </div>
+                    <button type="submit" id="comment-submit-btn" class="btn btn-primary">Post Reply</button>
+                </form>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="ticket-sidebar-col">
+        <!-- Details Card -->
+        <div class="card sidebar-card">
+            <h3 class="sidebar-title">Ticket Information</h3>
+            <dl class="meta-list">
+                <dt>Ticket ID</dt>
+                <dd class="font-mono">{{ ticket.ticket_number }}</dd>
+
+                <dt>Status</dt>
+                <dd><span class="badge badge-status-{{ ticket.status }}">{{ ticket.status|replace('_', ' ')|capitalize }}</span></dd>
+
+                <dt>Category</dt>
+                <dd>{{ ticket.category }}</dd>
+
+                <dt>Priority</dt>
+                <dd><span class="badge badge-priority-{{ ticket.priority }}">{{ ticket.priority|capitalize }}</span></dd>
+
+                <dt>Created Date</dt>
+                <dd class="text-muted">{{ ticket.created_at.strftime('%Y-%m-%d %H:%M') }}</dd>
+
+                <dt>Last Updated</dt>
+                <dd class="text-muted">{{ ticket.updated_at.strftime('%Y-%m-%d %H:%M') }}</dd>
+
+                {% if ticket.resolved_at %}
+                <dt>Resolved At</dt>
+                <dd class="text-muted">{{ ticket.resolved_at.strftime('%Y-%m-%d %H:%M') }}</dd>
+                {% endif %}
+
+                {% if ticket.closed_at %}
+                <dt>Closed At</dt>
+                <dd class="text-muted">{{ ticket.closed_at.strftime('%Y-%m-%d %H:%M') }}</dd>
+                {% endif %}
+            </dl>
+        </div>
+
+        <!-- Activity Log Card -->
+        <div class="card sidebar-card">
+            <h3 class="sidebar-title">Activity Trail</h3>
+            <ul class="activity-timeline">
+                {% for act in activity %}
+                <li class="activity-item">
+                    <div class="activity-marker"></div>
+                    <div class="activity-content">
+                        <span class="activity-event font-bold">{{ act.event_type|replace('_', ' ')|capitalize }}</span>
+                        <span class="activity-time text-muted">{{ act.created_at.strftime('%m-%d %H:%M') }}</span>
+                    </div>
+                </li>
+                {% endfor %}
+            </ul>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const ticketId = "{{ ticket.id }}";
+const csrfToken = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
+
+// Comment submission
+const commentForm = document.getElementById('add-comment-form');
+if (commentForm) {
+    commentForm.addEventListener('submit', async function(e) {
+        e.preventDefault();
+        const bodyInput = document.getElementById('comment-body');
+        const submitBtn = document.getElementById('comment-submit-btn');
+        const errorBox = document.getElementById('comment-error');
+        errorBox.style.display = 'none';
+
+        const body = bodyInput.value.trim();
+        if (!body) return;
+
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Posting...';
+
+        try {
+            const resp = await fetch(`/api/v1/tickets/${ticketId}/comments`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': csrfToken
+                },
+                body: JSON.stringify({ body })
+            });
+
+            const data = await resp.json();
+            if (resp.ok) {
+                window.location.reload();
+            } else {
+                errorBox.textContent = data.error?.message || 'Failed to post reply.';
+                errorBox.style.display = 'block';
+                submitBtn.disabled = false;
+                submitBtn.textContent = 'Post Reply';
+            }
+        } catch (err) {
+            errorBox.textContent = 'Network error. Please try again.';
+            errorBox.style.display = 'block';
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'Post Reply';
+        }
+    });
+}
+
+// Resolution action handlers
+const btnClose = document.getElementById('btn-close-ticket');
+if (btnClose) {
+    btnClose.addEventListener('click', async function() {
+        if (!confirm('Are you sure you want to close this ticket?')) return;
+        btnClose.disabled = true;
+        const resp = await fetch(`/api/v1/tickets/${ticketId}/status`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
+            body: JSON.stringify({ status: 'closed' })
+        });
+        if (resp.ok) window.location.reload();
+        else alert('Failed to close ticket.');
+    });
+}
+
+const btnReopen = document.getElementById('btn-reopen-ticket');
+if (btnReopen) {
+    btnReopen.addEventListener('click', async function() {
+        if (!confirm('Are you sure you want to reopen this ticket?')) return;
+        btnReopen.disabled = true;
+        const resp = await fetch(`/api/v1/tickets/${ticketId}/status`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
+            body: JSON.stringify({ status: 'open' })
+        });
+        if (resp.ok) window.location.reload();
+        else alert('Failed to reopen ticket.');
+    });
+}
+</script>
+{% endblock %}
+

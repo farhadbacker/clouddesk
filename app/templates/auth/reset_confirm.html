@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+
+{% block title %}Confirm Password Reset - CloudDesk{% endblock %}
+
+{% block content %}
+<div class="auth-wrapper">
+    <div class="auth-card">
+        <div class="auth-header">
+            <h1 class="auth-title">New Password</h1>
+            <p class="auth-subtitle">Enter your reset token and choose a new password</p>
+        </div>
+
+        <div id="auth-alert" class="alert"></div>
+
+        <form id="reset-confirm-form">
+            <div class="form-group">
+                <label for="token" class="form-label">Reset Token</label>
+                <input type="text" id="token" name="token" class="form-control" value="{{ token }}" placeholder="Enter token from reset link" required>
+            </div>
+
+            <div class="form-group">
+                <label for="password" class="form-label">New Password</label>
+                <input type="password" id="password" name="password" class="form-control" placeholder="At least 12 characters" minlength="12" maxlength="128" required autocomplete="new-password">
+                <p class="form-hint">Must be 12 to 128 characters long.</p>
+            </div>
+
+            <div class="form-group">
+                <label for="confirmation" class="form-label">Confirm New Password</label>
+                <input type="password" id="confirmation" name="confirmation" class="form-control" placeholder="Re-enter your new password" minlength="12" maxlength="128" required autocomplete="new-password">
+            </div>
+
+            <button type="submit" class="btn-primary">Reset Password</button>
+        </form>
+
+        <div class="auth-footer">
+            <a href="/login">Back to Sign In</a>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
