@@ -14,7 +14,7 @@ from app import create_app
 
 
 _TEST_DATABASE_NAME = "clouddesk_test"
-_TEST_DATABASE_HOST = "test-db"
+_ALLOWED_TEST_HOSTS = frozenset({"test-db", "127.0.0.1", "localhost"})
 _TEST_DATABASE_USER = "clouddesk_test_user"
 
 
@@ -34,7 +34,7 @@ def _test_database_uri() -> str:
     if (
         test_url.drivername not in {"postgresql", "postgresql+psycopg"}
         or test_url.database != _TEST_DATABASE_NAME
-        or test_url.host != _TEST_DATABASE_HOST
+        or test_url.host not in _ALLOWED_TEST_HOSTS
         or test_url.username != _TEST_DATABASE_USER
     ):
         raise RuntimeError(
