@@ -32,9 +32,13 @@ def create_app(config_overrides: Mapping[str, Any] | None = None) -> Flask:
     if config_overrides is not None:
         app.config.from_mapping(config_overrides)
         if "SESSION_COOKIE_SECURE" not in config_overrides:
-            app.config["SESSION_COOKIE_SECURE"] = (
-                str(app.config.get("APP_ENV", "development")).lower() == "production"
-            )
+            env_override = os.environ.get("SESSION_COOKIE_SECURE")
+            if env_override is not None and env_override != "":
+                app.config["SESSION_COOKIE_SECURE"] = env_override.strip().lower() in ("true", "1", "yes")
+            else:
+                app.config["SESSION_COOKIE_SECURE"] = (
+                    str(app.config.get("APP_ENV", "development")).lower() == "production"
+                )
 
     Config.validate_secret_key(app.config)
 

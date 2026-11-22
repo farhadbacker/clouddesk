@@ -23,7 +23,11 @@ class Config:
 
     SESSION_COOKIE_NAME = "clouddesk_session"
     SESSION_COOKIE_HTTPONLY = True
-    SESSION_COOKIE_SECURE = APP_ENV == "production"
+    SESSION_COOKIE_SECURE = (
+        os.environ.get("SESSION_COOKIE_SECURE", "").strip().lower() in ("true", "1", "yes")
+        if os.environ.get("SESSION_COOKIE_SECURE") is not None and os.environ.get("SESSION_COOKIE_SECURE") != ""
+        else APP_ENV == "production"
+    )
     SESSION_COOKIE_SAMESITE = "Lax"
     SESSION_COOKIE_PATH = "/"
     SESSION_COOKIE_DOMAIN = None

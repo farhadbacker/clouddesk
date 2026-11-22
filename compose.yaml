@@ -26,13 +26,14 @@ services:
       APP_ENV: ${APP_ENV:-development}
       SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}
       PASSWORD_RESET_BASE_URL: ${PASSWORD_RESET_BASE_URL:-http://127.0.0.1:5000}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-}
       POSTGRES_DB: ${POSTGRES_DB:-clouddesk}
       POSTGRES_USER: ${POSTGRES_USER:-clouddesk}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       POSTGRES_HOST: db
       POSTGRES_PORT: "5432"
     ports:
-      - "127.0.0.1:5000:5000"
+      - "${WEB_PORT_BINDING:-127.0.0.1:5000}:5000"
     depends_on:
       db:
         condition: service_healthy
