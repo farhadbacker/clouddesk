@@ -6,6 +6,7 @@ from uuid import UUID
 
 from flask import Blueprint, abort, g, redirect, render_template, request, url_for
 
+from app.security.authorization import has_permission
 from app.security.sessions import current_user_roles, login_required
 from app.services import tickets
 from app.services.tickets import (
@@ -22,6 +23,7 @@ def list_tickets():
     if getattr(g, "current_user", None) is None:
         return redirect(url_for("views_auth.login", next="/tickets"))
 
+    current_user_roles()
     raw_page = request.args.get("page", "1")
     try:
         page = max(1, int(raw_page)) if raw_page.isdigit() else 1
@@ -40,6 +42,8 @@ def list_tickets():
 def new_ticket():
     if getattr(g, "current_user", None) is None:
         return redirect(url_for("views_auth.login", next="/tickets/new"))
+    if not has_permission(current_user_roles(), "ticket.create"):
+        abort(403)
 
     return render_template("tickets/create.html")
 
@@ -55,6 +59,7 @@ def ticket_detail(ticket_id: str):
         abort(404)
 
     try:
+        current_user_roles()
         ticket = tickets.get_ticket(uuid_obj)
         comments = tickets.list_ticket_comments(uuid_obj, per_page=100)
         activity = tickets.list_ticket_activity(uuid_obj, per_page=100)

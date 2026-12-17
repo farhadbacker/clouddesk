@@ -148,3 +148,18 @@ def test_requester_can_view_ticket_detail(app, view_users):
     assert "Spacebar is sticky" in html
     assert "Communication & Updates" in html
 
+
+@pytest.mark.parametrize("role_key", ["agent", "admin"])
+def test_staff_cannot_access_create_ticket_view(app, view_users, role_key):
+    client = app.test_client()
+    login(client, view_users[role_key].email)
+
+    list_resp = client.get("/tickets")
+    assert list_resp.status_code == 200
+    html = list_resp.get_data(as_text=True)
+    assert "Create New Ticket" not in html
+    assert "Support Queue" in html
+
+    create_resp = client.get("/tickets/new")
+    assert create_resp.status_code == 403
+

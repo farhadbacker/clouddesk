@@ -80,7 +80,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (data.data && data.data.csrf_token) {
                         updateCsrfToken(data.data.csrf_token);
                     }
-                    const nextUrl = new URLSearchParams(window.location.search).get('next') || '/tickets';
+                    const nextUrl = new URLSearchParams(window.location.search).get('next') || '/';
                     window.location.href = nextUrl;
                 } else {
                     const message = (data.error && data.error.message) || 'Invalid email or password.';

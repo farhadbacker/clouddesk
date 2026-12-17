@@ -140,3 +140,42 @@ def test_logout_view_clears_session_and_redirects(client, auth_view_user):
     login_page = client.get("/login")
     assert login_page.status_code == 200
     assert 'id="login-form"' in login_page.get_data(as_text=True)
+
+
+@pytest.mark.parametrize("role_name", ["agent", "administrator"])
+def test_authenticated_staff_redirected_to_support_queue(app, client, role_name):
+    with app.app_context():
+        user = User(
+            email=f"view-{role_name}-{uuid4().hex[:8]}@technova.test",
+            display_name=f"View Test {role_name}",
+            password_hash=hash_password(PASSWORD),
+            is_active=True,
+            session_version=1,
+        )
+        role = db.session.scalar(select(Role).where(Role.name == role_name))
+        db.session.add(user)
+        db.session.flush()
+        db.session.add(UserRole(user_id=user.id, role_id=role.id))
+        db.session.commit()
+        user_id = user.id
+        user_email = user.email
+
+    try:
+        csrf_token = client.get("/api/v1/auth/csrf").json["data"]["csrf_token"]
+        login_resp = client.post(
+            "/api/v1/auth/login",
+            json={"email": user_email, "password": PASSWORD},
+            headers={"X-CSRFToken": csrf_token},
+        )
+        assert login_resp.status_code == 200
+
+        for path in ("/login", "/setup-password", "/reset-password", "/"):
+            resp = client.get(path)
+            assert resp.status_code == 302
+            assert resp.headers["Location"].endswith("/agent/queue")
+    finally:
+        with app.app_context():
+            db.session.rollback()
+            db.session.execute(delete(UserRole).where(UserRole.user_id == user_id))
+            db.session.execute(delete(User).where(User.id == user_id))
+            db.session.commit()

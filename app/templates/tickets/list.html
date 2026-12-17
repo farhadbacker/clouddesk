@@ -9,7 +9,11 @@
         <p class="page-subtitle">Track and manage your submitted IT support requests.</p>
     </div>
     <div>
-        <a href="{{ url_for('views_tickets.new_ticket') }}" class="btn btn-primary">+ Create New Ticket</a>
+        {% if 'requester' in g.current_user_roles %}
+            <a href="{{ url_for('views_tickets.new_ticket') }}" class="btn btn-primary">+ Create New Ticket</a>
+        {% elif 'agent' in g.current_user_roles or 'administrator' in g.current_user_roles %}
+            <a href="{{ url_for('views_agent.support_queue') }}" class="btn btn-primary">Go to Support Queue</a>
+        {% endif %}
     </div>
 </div>
 
@@ -71,7 +75,11 @@
         <div class="empty-icon">📂</div>
         <h3>No Tickets Found</h3>
         <p>You have not submitted any support tickets yet. Need technical assistance?</p>
-        <a href="{{ url_for('views_tickets.new_ticket') }}" class="btn btn-primary">Create Your First Ticket</a>
+        {% if 'requester' in g.current_user_roles %}
+            <a href="{{ url_for('views_tickets.new_ticket') }}" class="btn btn-primary">Create Your First Ticket</a>
+        {% elif 'agent' in g.current_user_roles or 'administrator' in g.current_user_roles %}
+            <a href="{{ url_for('views_agent.support_queue') }}" class="btn btn-primary">Open Support Queue</a>
+        {% endif %}
     </div>
     {% endif %}
 </div>

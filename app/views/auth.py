@@ -12,26 +12,31 @@ from flask import (
     url_for,
 )
 
-from app.security.sessions import _clear_invalid_session
+from app.security.sessions import _clear_invalid_session, current_user_roles
 from app.services.session_lifecycle import invalidate_user_sessions
 
 views_auth_blueprint = Blueprint("views_auth", __name__)
 
 
+def _authenticated_home_url() -> str:
+    """Return the default landing path for the currently authenticated user."""
+    roles = current_user_roles()
+    if "administrator" in roles or "agent" in roles:
+        return "/agent/queue"
+    return "/tickets"
+
+
 @views_auth_blueprint.route("/")
 def index():
     if getattr(g, "current_user", None) is not None:
-        roles = getattr(g, "current_user_roles", frozenset())
-        if "administrator" in roles or "agent" in roles:
-            return redirect("/agent/queue")
-        return redirect("/tickets")
+        return redirect(_authenticated_home_url())
     return redirect(url_for("views_auth.login"))
 
 
 @views_auth_blueprint.route("/login")
 def login():
     if getattr(g, "current_user", None) is not None:
-        return redirect("/tickets")
+        return redirect(_authenticated_home_url())
     return render_template("auth/login.html")
 
 
@@ -39,7 +44,7 @@ def login():
 @views_auth_blueprint.route("/setup-password")
 def setup_password():
     if getattr(g, "current_user", None) is not None:
-        return redirect("/tickets")
+        return redirect(_authenticated_home_url())
     token = request.args.get("token", "").strip()
     return render_template("auth/setup_password.html", token=token)
 
@@ -48,7 +53,7 @@ def setup_password():
 @views_auth_blueprint.route("/reset-password")
 def reset_password_request():
     if getattr(g, "current_user", None) is not None:
-        return redirect("/tickets")
+        return redirect(_authenticated_home_url())
     token = request.args.get("token", "").strip()
     if token:
         return render_template("auth/reset_confirm.html", token=token)
@@ -59,7 +64,7 @@ def reset_password_request():
 @views_auth_blueprint.route("/reset-password/confirm")
 def reset_password_confirm():
     if getattr(g, "current_user", None) is not None:
-        return redirect("/tickets")
+        return redirect(_authenticated_home_url())
     token = request.args.get("token", "").strip()
     return render_template("auth/reset_confirm.html", token=token)
 
